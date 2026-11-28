@@ -23,6 +23,9 @@ data class StreamFacts(
     /** Dolby Atmos sound, as the name says ("DDP5.1 Atmos", "TrueHD Atmos"). */
     val atmos: Boolean get() = audio?.contains("Atmos") == true
 
+    /** DTS sound of any kind (DTS, DTS-HD, DTS:X). */
+    val dts: Boolean get() = audio?.startsWith("DTS") == true
+
     /** The card's title line, e.g. "4K · Blu-ray REMUX · Dolby Vision". */
     val headline: String get() = listOfNotNull(quality, source, hdr).joinToString(" · ")
 

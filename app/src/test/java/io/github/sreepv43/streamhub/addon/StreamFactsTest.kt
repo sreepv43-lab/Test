@@ -48,5 +48,7 @@ class StreamFactsTest {
         assertEquals(true, StreamFacts.of(Stream(name = "Torrentio 4K", title = "Movie.2024.2160p.WEB-DL.DDP5.1.Atmos.DV.HEVC")).atmos)
         assertEquals(true, StreamFacts.of(Stream(title = "Movie 2024 1080p BluRay TrueHD 7.1 Atmos")).atmos)
         assertEquals(false, StreamFacts.of(Stream(title = "Movie.2024.1080p.WEB-DL.DDP5.1.H.264")).atmos)
+        assertEquals(true, StreamFacts.of(Stream(title = "Movie.2024.1080p.BluRay.DTS-HD.MA.7.1.x264")).dts)
+        assertEquals(false, StreamFacts.of(Stream(title = "Movie.2024.1080p.WEB-DL.DDP5.1.H.264")).dts)
     }
 }

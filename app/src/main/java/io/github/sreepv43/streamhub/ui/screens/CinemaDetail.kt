@@ -97,6 +97,9 @@ import io.github.sreepv43.streamhub.ui.components.rememberRatings
 import io.github.sreepv43.streamhub.ui.components.ratingFacts
 import androidx.compose.runtime.withFrameNanos
 import io.github.sreepv43.streamhub.ui.components.AgeRatingBadge
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
 
 /** How the source list is ordered. */
 internal enum class SourceSort(val label: String) {
@@ -150,7 +153,8 @@ internal fun CinemaTitlePage(
 
     var quality by rememberSaveable { mutableStateOf<String?>(null) }
     var language by rememberSaveable { mutableStateOf<String?>(null) }
-    var atmosOnly by rememberSaveable { mutableStateOf(false) }
+    /** "atmos" or "dts": only sources with that sound. */
+    var audio by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(SourceSort.Suggested) }
     var details by remember { mutableStateOf<Source?>(null) }
     // With a drive already chosen for downloads, Download starts at once; Back within a few
@@ -173,10 +177,10 @@ internal fun CinemaTitlePage(
         undo = null
         StreamActions.toast(context, "Download cancelled")
     }
-    val shown = remember(sources, quality, language, atmosOnly, sort) {
+    val shown = remember(sources, quality, language, audio, sort) {
         val filtered = sources.filter { s ->
             (quality == null || s.facts.quality == quality) && (language == null || language in s.facts.languages) &&
-                (!atmosOnly || s.facts.atmos)
+                (audio == null || (audio == AUDIO_ATMOS && s.facts.atmos) || (audio == AUDIO_DTS && s.facts.dts))
         }
         when (sort) {
             SourceSort.Suggested -> filtered
@@ -303,21 +307,47 @@ internal fun CinemaTitlePage(
                         }
                     }
                     if (languages.isNotEmpty()) {
-                        ChipRow {
-                            FlatChip("All languages", selected = language == null, onClick = { language = null })
-                            languages.forEach { l -> FlatChip(l, selected = language == l, onClick = { language = l }) }
+                        // One line that scrolls sideways (the selection pulls it along); › shows there are more.
+                        val languageScroll = rememberScrollState()
+                        Box(Modifier.fillMaxWidth()) {
+                            Row(
+                                Modifier.tvRow().horizontalScroll(languageScroll),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                FlatChip("All languages", selected = language == null, onClick = { language = null })
+                                languages.forEach { l -> FlatChip(l, selected = language == l, onClick = { language = l }) }
+                            }
+                            if (languageScroll.canScrollForward) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .size(40.dp)
+                                        .background(AppColors.panelRaised, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "More languages", tint = AppColors.text)
+                                }
+                            }
                         }
                     }
+                    // Sorting, then the sound filters (each on / off; one at a time).
                     val atmosCount = sources.count { it.facts.atmos }
-                    if (atmosCount > 0 || atmosOnly) {
+                    val dtsCount = sources.count { it.facts.dts }
+                    if (sources.size > 1 || atmosCount > 0 || dtsCount > 0 || audio != null) {
                         ChipRow {
-                            FlatChip("All audio", selected = !atmosOnly, onClick = { atmosOnly = false })
-                            FlatChip("Dolby Atmos ($atmosCount)", selected = atmosOnly, onClick = { atmosOnly = true })
-                        }
-                    }
-                    if (sources.size > 1) {
-                        ChipRow {
-                            SourceSort.entries.forEach { s -> FlatChip(s.label, selected = sort == s, onClick = { sort = s }) }
+                            if (sources.size > 1) {
+                                SourceSort.entries.forEach { s -> FlatChip(s.label, selected = sort == s, onClick = { sort = s }) }
+                            }
+                            if (atmosCount > 0 || audio == AUDIO_ATMOS) {
+                                FlatChip("Atmos ($atmosCount)", selected = audio == AUDIO_ATMOS, onClick = {
+                                    audio = if (audio == AUDIO_ATMOS) null else AUDIO_ATMOS
+                                })
+                            }
+                            if (dtsCount > 0 || audio == AUDIO_DTS) {
+                                FlatChip("DTS ($dtsCount)", selected = audio == AUDIO_DTS, onClick = {
+                                    audio = if (audio == AUDIO_DTS) null else AUDIO_DTS
+                                })
+                            }
                         }
                     }
                 }
@@ -715,6 +745,8 @@ private fun clock(ms: Long): String {
 }
 
 private const val START_FOCUS_FRAMES = 90
+private const val AUDIO_ATMOS = "atmos"
+private const val AUDIO_DTS = "dts"
 private const val UNDO_MS = 8_000L
 private val QUALITY_ORDER = listOf("4K", "1440p", "1080p", "720p", "SD")
 private const val MAX_LANGUAGE_CHIPS = 8

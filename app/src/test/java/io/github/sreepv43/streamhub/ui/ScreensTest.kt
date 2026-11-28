@@ -345,15 +345,15 @@ class ScreensTest {
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertTrue(rule.onAllNodesWithText("1080p · WEB-DL").fetchSemanticsNodes().isEmpty())
 
-        // Back to all qualities; "Dolby Atmos" keeps only the Atmos sources.
+        // Back to all qualities; "Atmos" keeps only the Atmos sources, pressed again shows all.
         focus(rule.onNodeWithText("All quality"))
         press(KeyEvent.KEYCODE_DPAD_CENTER)
-        focus(rule.onNodeWithText("Dolby Atmos (1)"))
+        focus(rule.onNodeWithText("Atmos (1)"))
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertTrue(rule.onAllNodesWithText("1080p · WEB-DL").fetchSemanticsNodes().isEmpty())
         rule.onNodeWithText("4K · WEB-DL · HDR10").assertExists()
-        focus(rule.onNodeWithText("All audio"))
         press(KeyEvent.KEYCODE_DPAD_CENTER)
+        rule.onNodeWithText("1080p · WEB-DL").assertExists()
 
         focus(rule.onAllNodesWithText("Details")[0])
         press(KeyEvent.KEYCODE_DPAD_CENTER)
