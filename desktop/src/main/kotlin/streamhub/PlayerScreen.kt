@@ -24,10 +24,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposePanel
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.awt.SwingPanel
 import androidx.compose.ui.focus.FocusDirection
@@ -49,12 +51,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogWindow
-import androidx.compose.ui.window.WindowPosition
-import androidx.compose.ui.window.rememberDialogState
 import coil.compose.AsyncImage
 import com.sun.jna.Native
 import io.github.sreepv43.streamhub.StreamHubApp
@@ -64,10 +62,18 @@ import io.github.sreepv43.streamhub.ui.Palettes
 import io.github.sreepv43.streamhub.ui.StreamHubTheme
 import kotlinx.coroutines.delay
 import java.awt.Canvas
+import java.awt.KeyEventDispatcher
+import java.awt.KeyboardFocusManager
 import java.awt.Point
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
+import java.awt.event.FocusEvent
+import java.awt.event.KeyEvent as AwtKeyEvent
 import java.awt.image.BufferedImage
+import javax.swing.JComponent
+import javax.swing.JDialog
+import javax.swing.SwingUtilities
+import javax.swing.Timer
 
 /**
  * The player: mpv draws straight into a native surface covering [window] (so the graphics card does
@@ -108,53 +114,73 @@ fun PlayerScreen(app: StreamHubApp, window: ComposeWindow, request: PlayRequest,
     }
 }
 
-/** A see-through window that covers [window]'s content and follows it. */
+/**
+ * A see-through window that covers [window]'s content and follows it. A plain Swing one, with Compose
+ * drawing through Swing (compose.swing.render.on.graphics, see main): Windows then blends it over the
+ * film on every computer, while Compose's own transparent windows stay invisible with some graphics cards.
+ */
 @Composable
 private fun Overlay(window: ComposeWindow, content: @Composable () -> Unit) {
-    fun place(): Pair<Point, java.awt.Dimension> = window.contentPane.let { it.locationOnScreen to it.size }
-    val start = remember { place() }
-    val state = rememberDialogState(
-        position = WindowPosition(start.first.x.dp, start.first.y.dp),
-        size = DpSize(start.second.width.dp, start.second.height.dp),
-    )
-    fun follow() {
-        if (!window.isShowing) return
-        val (at, size) = place()
-        state.position = WindowPosition(at.x.dp, at.y.dp)
-        state.size = DpSize(size.width.dp, size.height.dp)
+    val current by rememberUpdatedState(content)
+    val dialog = remember {
+        JDialog(window).apply {
+            title = "StreamHub player"
+            isUndecorated = true
+            focusableWindowState = false
+            background = java.awt.Color(0, 0, 0, 0)
+            rootPane.isOpaque = false
+            (contentPane as JComponent).isOpaque = false
+            contentPane.add(
+                ComposePanel().apply {
+                    isOpaque = false
+                    background = java.awt.Color(0, 0, 0, 0)
+                    setContent { ScaledContent { StreamHubTheme(Palettes.Midnight, cinema = true) { current() } } }
+                },
+            )
+        }
     }
-    DisposableEffect(window) {
+    DisposableEffect(dialog) {
+        fun follow() {
+            if (!window.isShowing) return
+            val place = java.awt.Rectangle(window.contentPane.locationOnScreen, window.contentPane.size)
+            if (dialog.bounds != place) dialog.bounds = place
+        }
         val listener = object : ComponentAdapter() {
             override fun componentMoved(e: ComponentEvent?) = follow()
             override fun componentResized(e: ComponentEvent?) = follow()
         }
         window.addComponentListener(listener)
         window.contentPane.addComponentListener(listener)
+        // Checked regularly: some changes (going full screen while opening) are reported late or not at all.
+        val timer = Timer(200) { follow() }.apply { start() }
+        // The main window keeps the keyboard; what is typed goes to the controls.
+        val panel = dialog.contentPane.getComponent(0) as ComposePanel
+        val keys = KeyEventDispatcher { event ->
+            val target = panel.components.firstOrNull { it.keyListeners.isNotEmpty() }
+            if (target == null || SwingUtilities.getWindowAncestor(event.component) != window) return@KeyEventDispatcher false
+            val copy = AwtKeyEvent(target, event.id, event.`when`, event.modifiersEx, event.keyCode, event.keyChar, event.keyLocation)
+            target.keyListeners.forEach {
+                when (event.id) {
+                    AwtKeyEvent.KEY_PRESSED -> it.keyPressed(copy)
+                    AwtKeyEvent.KEY_RELEASED -> it.keyReleased(copy)
+                    else -> it.keyTyped(copy)
+                }
+            }
+            true
+        }
+        val focusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+        focusManager.addKeyEventDispatcher(keys)
+        follow()
+        dialog.isVisible = true
+        // Compose only lets something be selected while its component has the focus.
+        panel.components.forEach { c -> c.focusListeners.forEach { it.focusGained(FocusEvent(c, FocusEvent.FOCUS_GAINED)) } }
         onDispose {
+            timer.stop()
+            focusManager.removeKeyEventDispatcher(keys)
             window.removeComponentListener(listener)
             window.contentPane.removeComponentListener(listener)
+            dialog.dispose()
         }
-    }
-    // Some changes (going full screen while opening) are reported late or not at all.
-    LaunchedEffect(window) {
-        while (true) {
-            follow()
-            delay(250)
-        }
-    }
-    DialogWindow(
-        onCloseRequest = {},
-        state = state,
-        title = "StreamHub player",
-        undecorated = true,
-        transparent = true,
-        resizable = false,
-    ) {
-        LaunchedEffect(Unit) {
-            this@DialogWindow.window.toFront()
-            this@DialogWindow.window.requestFocus()
-        }
-        ScaledContent { StreamHubTheme(Palettes.Midnight, cinema = true) { content() } }
     }
 }
 

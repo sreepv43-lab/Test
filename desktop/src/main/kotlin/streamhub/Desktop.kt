@@ -80,3 +80,30 @@ fun darkTitleBar(window: Window) {
         for (attribute in listOf(20, 19)) set.invokeInt(arrayOf(handle, attribute, IntByReference(1), 4))
     }
 }
+
+/**
+ * Whether [window] has its title bar and border. In full screen Windows can keep them (or bring them
+ * back), so they are taken off and put back here. Always false on other systems.
+ */
+fun hasTitleBar(window: Window): Boolean = Platform.isWindows() && style(window) and WS_CAPTION == WS_CAPTION
+
+fun setTitleBar(window: Window, shown: Boolean) {
+    if (!Platform.isWindows() || hasTitleBar(window) == shown) return
+    runCatching {
+        val handle = Pointer(Native.getWindowID(window))
+        val old = style(window)
+        val new = if (shown) old or WS_CAPTION or WS_THICKFRAME else old and (WS_CAPTION or WS_THICKFRAME).inv()
+        user32("SetWindowLongW").invokeInt(arrayOf(handle, GWL_STYLE, new))
+        // Same place, size and order; only the frame is worked out again.
+        user32("SetWindowPos").invokeInt(arrayOf(handle, null, 0, 0, 0, 0, SWP_FRAME_ONLY))
+    }.onFailure { it.printStackTrace() }
+}
+
+private fun style(window: Window) = user32("GetWindowLongW").invokeInt(arrayOf(Pointer(Native.getWindowID(window)), GWL_STYLE))
+
+private fun user32(name: String) = NativeLibrary.getInstance("user32").getFunction(name)
+
+private const val GWL_STYLE = -16
+private const val WS_CAPTION = 0x00C00000
+private const val WS_THICKFRAME = 0x00040000
+private const val SWP_FRAME_ONLY = 0x0037

@@ -118,6 +118,7 @@ fun main(args: Array<String>) {
     container.downloader.resumeInterrupted()
     SingletonImageLoader.setSafe(::imageLoader)
     KeyRepeats.install()
+    System.setProperty("compose.swing.render.on.graphics", "true") // For the player's controls (PlayerScreen's Overlay).
     argument?.let(::openArgument)
     println("StreamHub ${BuildConfig.VERSION_NAME} started, data in $data")
 
@@ -283,7 +284,7 @@ private fun MainWindow(onClose: () -> Unit) {
         LaunchedEffect(request != null) { fullscreen = request != null && prefs.getBoolean("player_fullscreen", true) }
         // What the window goes back to after full screen.
         var before by remember { mutableStateOf(state.placement) }
-        LaunchedEffect(fullscreen) {
+        LaunchedEffect(fullscreen, request) {
             while (!window.isShowing) delay(16)
             if (fullscreen && state.placement != WindowPlacement.Fullscreen) before = state.placement
             // In steps, checked for a moment: a change made while the window is still opening or resizing can get lost.
@@ -293,9 +294,15 @@ private fun MainWindow(onClose: () -> Unit) {
                     fullscreen && window.placement != WindowPlacement.Fullscreen -> window.placement = WindowPlacement.Fullscreen
                     // Windows can put the restored window over the full screen one: once more.
                     fullscreen && !coversScreen(window) -> window.placement = WindowPlacement.Floating
-                    fullscreen -> state.placement = WindowPlacement.Fullscreen
+                    fullscreen -> {
+                        state.placement = WindowPlacement.Fullscreen
+                        setTitleBar(window, false)
+                    }
                     // Through the normal size: straight to maximized would stay full screen.
-                    window.placement == WindowPlacement.Fullscreen -> window.placement = WindowPlacement.Floating
+                    window.placement == WindowPlacement.Fullscreen -> {
+                        window.placement = WindowPlacement.Floating
+                        setTitleBar(window, true)
+                    }
                     window.placement != before || state.placement != before -> {
                         window.placement = before
                         state.placement = before
@@ -303,7 +310,7 @@ private fun MainWindow(onClose: () -> Unit) {
                 }
                 delay(150)
             }
-            if (fullscreen) println("Full screen: ${coversScreen(window)} (${window.placement}, ${window.bounds})")
+            if (fullscreen) println("Full screen: ${coversScreen(window) && !hasTitleBar(window)} (${window.placement}, ${window.bounds})")
         }
         CompositionLocalProvider(LocalContext provides app) {
             ScaledContent {
