@@ -19,7 +19,7 @@ function Shot($name) {
 
 function WaitForLog($text, $seconds) {
   for ($i = 0; $i -lt $seconds; $i++) {
-    if (Select-String -Path "$data\streamhub.log" -Pattern $text -Quiet -ErrorAction SilentlyContinue) { return }
+    if ((Test-Path "$data\streamhub.log") -and (Select-String -Path "$data\streamhub.log" -Pattern $text -Quiet)) { return }
     Start-Sleep 1
   }
   Shot "failed"
@@ -27,7 +27,7 @@ function WaitForLog($text, $seconds) {
   throw "Not seen in the log: $text"
 }
 
-$app = Start-Process -FilePath $exe -ArgumentList "--data=`"$data`"" -PassThru
+Start-Process -FilePath $exe -ArgumentList "--data=`"$data`""
 WaitForLog "StreamHub .* started" 60
 Start-Sleep 15
 Shot "1-home"
@@ -51,6 +51,6 @@ Shot "5-back"
 
 $log = Get-Content "$data\streamhub.log"
 $log
-if ($app.HasExited) { throw "StreamHub closed by itself" }
+if (-not (Get-Process StreamHub -ErrorAction SilentlyContinue)) { throw "StreamHub closed by itself" }
 if ($log -match "warm-up failed|UnsatisfiedLinkError|Exception") { throw "Errors in the log" }
-Stop-Process -Id $app.Id
+Stop-Process -Name StreamHub

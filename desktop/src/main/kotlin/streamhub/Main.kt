@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerButton
@@ -76,6 +77,7 @@ import kotlinx.coroutines.delay
 import okio.Path.Companion.toOkioPath
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
+import java.awt.event.KeyEvent
 import java.io.File
 import java.io.FileOutputStream
 import java.io.PrintStream
@@ -265,6 +267,8 @@ private fun MainWindow(onClose: () -> Unit) {
                 true
             } else false
         },
+        // Reached only by keys nothing used.
+        onKeyEvent = { event -> event.type == KeyEventType.KeyDown && moveInDialog(event.awtEventOrNull) },
     ) {
         LaunchedEffect(Unit) {
             darkTitleBar(window)
@@ -313,6 +317,26 @@ private fun MainWindow(onClose: () -> Unit) {
     }
 }
 
+/** The last key the pages themselves got; dialogs lie outside them. */
+private var seenByPages: Any? = null
+
+/** The arrow keys in dialogs: on to the next or previous control, as Tab does (Android does this by itself). */
+private fun moveInDialog(event: KeyEvent?): Boolean {
+    if (event == null || event === seenByPages) return false
+    val back = when (event.keyCode) {
+        KeyEvent.VK_DOWN, KeyEvent.VK_RIGHT -> false
+        KeyEvent.VK_UP, KeyEvent.VK_LEFT -> true
+        else -> return false
+    }
+    val target = event.component
+    val modifiers = if (back) KeyEvent.SHIFT_DOWN_MASK else 0
+    SwingUtilities.invokeLater {
+        target.dispatchEvent(KeyEvent(target, KeyEvent.KEY_PRESSED, System.currentTimeMillis(), modifiers, KeyEvent.VK_TAB, '\t'))
+        target.dispatchEvent(KeyEvent(target, KeyEvent.KEY_RELEASED, System.currentTimeMillis(), modifiers, KeyEvent.VK_TAB, '\t'))
+    }
+    return true
+}
+
 /**
  * The pages are laid out for a TV, about 1280×720; they are scaled so they fill the window the same
  * way, whatever its size and the display's own scaling.
@@ -338,6 +362,7 @@ private fun AppContent() {
                 .onPointerEvent(PointerEventType.Press) { if (it.button == PointerButton.Back) BackDispatcher.back() }
                 .onKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                    seenByPages = event.awtEventOrNull
                     when (event.key) {
                         Key.Escape -> KeyRepeats.current == 0 && BackDispatcher.back()
                         // Android moves the selection with the arrow keys by itself; here it is up to the app.
