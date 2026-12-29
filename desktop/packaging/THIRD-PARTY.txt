@@ -1,0 +1,8 @@
+StreamHub for Windows includes:
+
+mpv / libmpv (https://mpv.io), the video player, with FFmpeg and other libraries.
+  Licensed under the GNU GPL version 2 or later. Source: https://github.com/mpv-player/mpv
+  Windows build: https://github.com/shinchiro/mpv-winbuild-cmake (which also has its build scripts)
+libtorrent (https://libtorrent.org), BSD license, through libtorrent4j (MIT license).
+OpenJDK (https://openjdk.org), GNU GPL version 2 with the Classpath Exception.
+Compose Multiplatform, Kotlin, OkHttp and Coil, Apache License 2.0. JNA, Apache License 2.0.

@@ -163,7 +163,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        request = PlayRequest.fromIntent(intent) ?: run { finish(); return }
+        request = playRequestFrom(intent) ?: run { finish(); return }
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -891,6 +891,14 @@ class PlayerActivity : ComponentActivity() {
         }
 
         override fun seekStep(forward: Boolean, repeat: Boolean) = onSeekKey(forward, repeat)
+
+        override fun seekTo(positionMs: Long, done: Boolean) {
+            seekCommit?.cancel()
+            seekTarget = null
+            hud?.seekTargetMs = positionMs.takeUnless { done }
+            if (done) player?.seekTo(positionMs)
+            scheduleHide()
+        }
 
         override fun exit() = finish()
 
@@ -1686,63 +1694,43 @@ class PlayerActivity : ComponentActivity() {
     }
 }
 
-/** Everything the player needs, passed through Intent extras. */
-data class PlayRequest(
-    val url: String,
-    val title: String,
-    val subtitle: String? = null,
-    val headers: Map<String, String> = emptyMap(),
-    val subtitles: List<Subtitle> = emptyList(),
-    val metaId: String? = null,
-    val type: String? = null,
-    val videoId: String? = null,
-    val poster: String? = null,
-    val background: String? = null,
-    val logo: String? = null,
-    /** Release group of the stream (addons' behaviorHints.bingeGroup), to keep it for the next episode. */
-    val bingeGroup: String? = null,
-    /** What the source is, e.g. "1080p · WEB-DL · DD+ 5.1" (shown by the Cinema player). */
-    val quality: String? = null,
-) {
-    fun toIntent(context: Context): Intent = Intent(context, PlayerActivity::class.java)
-        .putExtra("url", url)
-        .putExtra("title", title)
-        .putExtra("subtitle", subtitle)
-        .putExtra("headerNames", headers.keys.toTypedArray())
-        .putExtra("headerValues", headers.values.toTypedArray())
-        .putExtra("subUrls", subtitles.map { it.url }.toTypedArray())
-        .putExtra("subLangs", subtitles.map { it.lang }.toTypedArray())
-        .putExtra("metaId", metaId)
-        .putExtra("type", type)
-        .putExtra("videoId", videoId)
-        .putExtra("poster", poster)
-        .putExtra("background", background)
-        .putExtra("logo", logo)
-        .putExtra("bingeGroup", bingeGroup)
-        .putExtra("quality", quality)
+// The request travels between player screens as Intent extras.
+private fun PlayRequest.toIntent(context: Context): Intent = Intent(context, PlayerActivity::class.java)
+    .putExtra("url", url)
+    .putExtra("title", title)
+    .putExtra("subtitle", subtitle)
+    .putExtra("headerNames", headers.keys.toTypedArray())
+    .putExtra("headerValues", headers.values.toTypedArray())
+    .putExtra("subUrls", subtitles.map { it.url }.toTypedArray())
+    .putExtra("subLangs", subtitles.map { it.lang }.toTypedArray())
+    .putExtra("metaId", metaId)
+    .putExtra("type", type)
+    .putExtra("videoId", videoId)
+    .putExtra("poster", poster)
+    .putExtra("background", background)
+    .putExtra("logo", logo)
+    .putExtra("bingeGroup", bingeGroup)
+    .putExtra("quality", quality)
 
-    companion object {
-        fun fromIntent(intent: Intent): PlayRequest? {
-            val url = intent.getStringExtra("url") ?: return null
-            val names = intent.getStringArrayExtra("headerNames").orEmpty()
-            val values = intent.getStringArrayExtra("headerValues").orEmpty()
-            val subUrls = intent.getStringArrayExtra("subUrls").orEmpty()
-            val subLangs = intent.getStringArrayExtra("subLangs").orEmpty()
-            return PlayRequest(
-                url = url,
-                title = intent.getStringExtra("title").orEmpty(),
-                subtitle = intent.getStringExtra("subtitle"),
-                headers = names.zip(values).toMap(),
-                subtitles = subUrls.zip(subLangs).map { (u, l) -> Subtitle(url = u, lang = l) },
-                metaId = intent.getStringExtra("metaId"),
-                type = intent.getStringExtra("type"),
-                videoId = intent.getStringExtra("videoId"),
-                poster = intent.getStringExtra("poster"),
-                background = intent.getStringExtra("background"),
-                logo = intent.getStringExtra("logo"),
-                bingeGroup = intent.getStringExtra("bingeGroup"),
-                quality = intent.getStringExtra("quality"),
-            )
-        }
-    }
+private fun playRequestFrom(intent: Intent): PlayRequest? {
+    val url = intent.getStringExtra("url") ?: return null
+    val names = intent.getStringArrayExtra("headerNames").orEmpty()
+    val values = intent.getStringArrayExtra("headerValues").orEmpty()
+    val subUrls = intent.getStringArrayExtra("subUrls").orEmpty()
+    val subLangs = intent.getStringArrayExtra("subLangs").orEmpty()
+    return PlayRequest(
+        url = url,
+        title = intent.getStringExtra("title").orEmpty(),
+        subtitle = intent.getStringExtra("subtitle"),
+        headers = names.zip(values).toMap(),
+        subtitles = subUrls.zip(subLangs).map { (u, l) -> Subtitle(url = u, lang = l) },
+        metaId = intent.getStringExtra("metaId"),
+        type = intent.getStringExtra("type"),
+        videoId = intent.getStringExtra("videoId"),
+        poster = intent.getStringExtra("poster"),
+        background = intent.getStringExtra("background"),
+        logo = intent.getStringExtra("logo"),
+        bingeGroup = intent.getStringExtra("bingeGroup"),
+        quality = intent.getStringExtra("quality"),
+    )
 }

@@ -75,6 +75,15 @@ All builds and the smaller per-CPU APKs are on the
   "install unknown apps" when asked.
 - **With adb:** `adb connect <tv-ip> && adb install -r app-universal-debug.apk`
 
+### Windows
+
+StreamHub also runs on a Windows 10/11 PC (64-bit), built from the same code. Run
+[`streamhub-windows.exe`](https://github.com/sreepv43-lab/Test/releases/latest/download/streamhub-windows.exe);
+it installs for your user and opens from the desktop or the Start menu. If SmartScreen appears, choose
+*More info → Run anyway* (the installer isn't signed). Arrow keys, Enter and Esc work like the remote, and so
+does the mouse. In the player: Space pauses, F or F11 switches full screen, the mouse wheel changes the volume,
+M mutes, C opens audio & subtitles. Playback uses [mpv](https://mpv.io) (GPL).
+
 ## Project layout
 
 ```

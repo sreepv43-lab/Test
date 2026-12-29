@@ -3,6 +3,7 @@ package io.github.sreepv43.streamhub.ui.screens
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.width
+import io.github.sreepv43.streamhub.ui.DEVICE
 import io.github.sreepv43.streamhub.sync.Trakt
 import io.github.sreepv43.streamhub.ui.components.TvTextField
 import androidx.compose.foundation.focusGroup
@@ -304,7 +305,7 @@ private fun DownloadsTab() {
 private fun SyncTab() {
     SettingsSection("Import from Stremio") { StremioImportSection() }
     SettingsSection("Import from IMDb") { ImdbImportSection() }
-    SettingsSection("TV home screen") { HomeScreenRowSection() }
+    if (DEVICE == "TV") SettingsSection("TV home screen") { HomeScreenRowSection() }
     SettingsSection("Trakt") { TraktSection() }
 }
 

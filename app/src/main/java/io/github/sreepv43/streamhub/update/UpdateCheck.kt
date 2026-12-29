@@ -35,4 +35,10 @@ object UpdateCheck {
             ?: return null
         return AvailableUpdate(build, asset.name, asset.url, asset.size)
     }
+
+    /** The same for another kind of download in the release, by its exact file name (the Windows app's installer). */
+    fun pickNamed(release: GitHubRelease, name: String, currentBuild: Int): AvailableUpdate? {
+        val build = buildNumber(release.tag)?.takeIf { it > currentBuild } ?: return null
+        return release.assets.firstOrNull { it.name == name }?.let { AvailableUpdate(build, it.name, it.url, it.size) }
+    }
 }

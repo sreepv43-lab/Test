@@ -424,6 +424,7 @@ class ScreensTest {
         val actions = object : PlayerHudActions {
             override fun togglePlay() { calls += "play" }
             override fun seekStep(forward: Boolean, repeat: Boolean) { calls += "seek $forward" }
+            override fun seekTo(positionMs: Long, done: Boolean) {}
             override fun exit() { calls += "exit" }
             override fun selectAudio(id: String) { calls += "audio $id" }
             override fun selectSubtitle(id: String?) { calls += "subtitle $id" }
@@ -529,6 +530,7 @@ class ScreensTest {
     private val noActions = object : PlayerHudActions {
         override fun togglePlay() {}
         override fun seekStep(forward: Boolean, repeat: Boolean) {}
+        override fun seekTo(positionMs: Long, done: Boolean) {}
         override fun exit() {}
         override fun selectAudio(id: String) {}
         override fun selectSubtitle(id: String?) {}

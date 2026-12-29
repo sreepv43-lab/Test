@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.sreepv43.streamhub.ui.DEVICE
 import io.github.sreepv43.streamhub.AppContainer
 import io.github.sreepv43.streamhub.container
 import io.github.sreepv43.streamhub.torrent.CacheChoice
@@ -87,7 +88,7 @@ internal fun TorrentsTab() {
         Text(
             "Torrent streams are written here while you watch, and read straight from here by the player. " +
                 "With a USB drive chosen, torrent data only ever goes to that drive: if it is disconnected or " +
-                "full, torrents stop with a message instead of filling the TV's own storage.",
+                "full, torrents stop with a message instead of filling the $DEVICE's own storage.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         val drives = status?.volumes.orEmpty().filter { it.removable }
@@ -220,7 +221,7 @@ internal fun TorrentsTab() {
             wholeFile,
         ) { settings.torrentDownloadWholeFile.set(it) }
         Text(
-            "Like Stremio, only the part being watched and the next one to two minutes are downloaded, so the TV " +
+            "Like Stremio, only the part being watched and the next one to two minutes are downloaded, so the $DEVICE " +
                 "writes far less and the cache stays small. Jumping ahead downloads from there. \"The whole file\" " +
                 "keeps downloading the rest in the background (more writing, but seeking anywhere is instant later).",
             style = MaterialTheme.typography.bodySmall,

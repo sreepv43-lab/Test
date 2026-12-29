@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.sreepv43.streamhub.ui.DEVICE
 import io.github.sreepv43.streamhub.container
 import io.github.sreepv43.streamhub.torrent.CacheVolume
 import io.github.sreepv43.streamhub.ui.AppColors
@@ -86,7 +87,7 @@ private fun StoragePlace(volume: CacheVolume, modifier: Modifier) {
             val state = when {
                 volume.problem != null -> "Can't write"
                 volume.removable -> volume.fileSystem ?: "USB"
-                else -> "TV"
+                else -> DEVICE
             }
             Text(
                 state,

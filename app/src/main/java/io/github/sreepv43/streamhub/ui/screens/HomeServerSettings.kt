@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.sreepv43.streamhub.ui.DEVICE
 import io.github.sreepv43.streamhub.container
 import io.github.sreepv43.streamhub.download.DownloadLocation
 import io.github.sreepv43.streamhub.ui.components.FlatButton
@@ -54,8 +55,8 @@ internal fun HomeServerSection() {
     var problem by remember { mutableStateOf<String?>(null) }
 
     Text(
-        "A computer or NAS at home running StreamHub Server can do the downloading, so it continues with the TV " +
-            "off. Its downloads show in Downloads like the TV's own, and finished films play from it.",
+        "A computer or NAS at home running StreamHub Server can do the downloading, so it continues with the $DEVICE " +
+            "off. Its downloads show in Downloads like the $DEVICE's own, and finished films play from it.",
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (paired && !configuring) {

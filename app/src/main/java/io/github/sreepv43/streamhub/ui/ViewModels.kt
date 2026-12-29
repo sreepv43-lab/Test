@@ -16,6 +16,9 @@ import io.github.sreepv43.streamhub.StreamHubApp
 import io.github.sreepv43.streamhub.container
 import io.github.sreepv43.streamhub.data.WatchEntry
 
+/** What this device is called in the app's texts; the Windows version (desktop/) says PC. */
+internal const val DEVICE = "TV"
+
 /** Creates a ViewModel scoped to the current navigation entry with access to the app container. */
 @Composable
 inline fun <reified VM : ViewModel> appViewModel(

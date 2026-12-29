@@ -37,6 +37,10 @@ jobs:
           ./gradlew --no-daemon -p server linuxInstaller
           cp server/build/installer/out/streamhub-server_*.deb server/build/installer/out/streamhub-server-linux.deb
 
+      # StreamHub for Windows is built from the app's sources too (desktop/); its tests run here.
+      - name: Desktop app
+        run: ./gradlew --no-daemon -p desktop test
+
       # The permanent signing key (secret STREAMHUB_KEYSTORE = base64 of the .jks file, and
       # STREAMHUB_KEYSTORE_PASSWORD). Without it the APKs use a throwaway key, and installing a new
       # build means uninstalling the old one first.
@@ -86,6 +90,9 @@ jobs:
             Newer 64-bit devices can use `app-arm64-v8a-release.apk`. `app-universal-release.apk` works
             everywhere but is about 65 MB because it carries the torrent engine for every processor type.
 
+            **StreamHub for Windows** (the same app for a PC): `streamhub-windows.exe` (added a few minutes
+            after the APKs). Run it, and StreamHub opens from the desktop or the Start menu.
+
             **Home Server** (downloads for StreamHub while the TV is off): on Windows run
             `streamhub-server-windows.exe` (added a few minutes after the APKs); on a Linux PC (Ubuntu, Mint,
             Debian…) double-click `streamhub-server-linux.deb`. Then open "StreamHub Server" from the Start /
@@ -105,6 +112,7 @@ jobs:
           path: |
             app/build/reports/tests/
             server/build/reports/tests/
+            desktop/build/reports/tests/
 
   # The Windows installer for StreamHub Server, built on Windows (jpackage + WiX). The program is
   # started once and checked before it is packed.
@@ -187,3 +195,93 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           files: streamhub-server-windows.exe
+
+  # StreamHub for Windows (desktop/): the app itself as a Windows program with its own Java and the
+  # mpv player inside. It is started and plays a short film before it is packed.
+  desktop-windows:
+    runs-on: windows-latest
+    env:
+      MPV_FILE: mpv-dev-x86_64-20261108-git-55d3feb45c.7z
+      MPV_SHA256: 7c147cb7ceaba717414e782ef4398de728f679db6e86daaa8aeb175670cb7994
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: WiX Toolset
+        shell: pwsh
+        run: |
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset --version 3.14.1 -y --no-progress
+            "C:\Program Files (x86)\WiX Toolset v3.14\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          }
+
+      - uses: actions/cache@v4
+        with:
+          path: mpv-download
+          key: ${{ env.MPV_SHA256 }}
+
+      - name: Player library (libmpv)
+        shell: pwsh
+        run: |
+          $file = "mpv-download/$env:MPV_FILE"
+          New-Item -ItemType Directory -Force mpv-download, desktop/native | Out-Null
+          if (-not (Test-Path $file)) {
+            curl.exe -fsSL --retry 5 --retry-all-errors -o $file "https://downloads.sourceforge.net/project/mpv-player-windows/libmpv/$env:MPV_FILE"
+            if ($LASTEXITCODE -ne 0) { throw "Download failed" }
+          }
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $env:MPV_SHA256) { Remove-Item $file; throw "Unexpected libmpv file" }
+          7z e -y -odesktop/native $file libmpv-2.dll
+          if (-not (Test-Path desktop/native/libmpv-2.dll)) { throw "libmpv-2.dll is missing" }
+
+      - name: Windows program
+        env:
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          TRAKT_CLIENT_SECRET: ${{ secrets.TRAKT_CLIENT_SECRET }}
+        run: ./gradlew.bat --no-daemon -p desktop appImage
+
+      - name: Check that it starts and plays
+        shell: pwsh
+        run: ./desktop/packaging/check.ps1
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: streamhub-windows-check
+          path: desktop/build/check/
+
+      - name: Windows installer
+        shell: pwsh
+        run: |
+          ./gradlew.bat --no-daemon -p desktop windowsInstaller -x appImage
+          if ($LASTEXITCODE -ne 0) { throw "The installer wasn't built" }
+          Copy-Item (Get-ChildItem "desktop/build/installer/out/*.exe" | Select-Object -First 1).FullName desktop/build/installer/out/streamhub-windows.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: streamhub-windows
+          path: desktop/build/installer/out/streamhub-windows.exe
+
+  publish-desktop:
+    needs: [build, desktop-windows]
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (github.ref_name == github.event.repository.default_branch ||
+       github.ref_name == 'claude/stremio-android-tv-app-by6t0b')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: streamhub-windows
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          files: streamhub-windows.exe

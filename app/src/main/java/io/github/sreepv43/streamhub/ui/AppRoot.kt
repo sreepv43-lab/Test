@@ -1,5 +1,6 @@
 package io.github.sreepv43.streamhub.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
@@ -64,6 +65,8 @@ internal fun routeBase(route: String) = route.substringBefore('?').substringBefo
 fun AppRoot(navRequest: String?, onNavRequestHandled: () -> Unit) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
+    // On Android the NavHost below does this itself (and comes first); on Windows nothing else does.
+    BackHandler(enabled = entry != null && nav.previousBackStackEntry != null) { nav.popBackStack() }
 
     LaunchedEffect(navRequest) {
         if (navRequest != null) {

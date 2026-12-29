@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import io.github.sreepv43.streamhub.ui.DEVICE
 import io.github.sreepv43.streamhub.ui.components.FlatChip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -265,7 +266,7 @@ private fun Wordmark() {
     Row(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 14.dp), verticalAlignment = Alignment.Bottom) {
         Text("stream", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AppColors.text)
         Text("hub", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AppColors.accent)
-        Text("TV", fontSize = 10.sp, letterSpacing = 2.sp, color = AppColors.textDim, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
+        Text(DEVICE, fontSize = 10.sp, letterSpacing = 2.sp, color = AppColors.textDim, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
     }
 }
 

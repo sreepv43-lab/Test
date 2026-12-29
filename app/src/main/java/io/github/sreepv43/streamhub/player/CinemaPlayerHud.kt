@@ -73,6 +73,10 @@ import io.github.sreepv43.streamhub.ui.components.tvFocus
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.launch
@@ -98,6 +102,8 @@ data class HudProblem(val title: String, val message: String, val buffering: Boo
 interface PlayerHudActions {
     fun togglePlay()
     fun seekStep(forward: Boolean, repeat: Boolean)
+    /** The timeline was tapped or dragged to [positionMs]; [done] once it is let go. */
+    fun seekTo(positionMs: Long, done: Boolean)
     fun exit()
     fun selectAudio(id: String)
     fun selectSubtitle(id: String?)
@@ -313,6 +319,20 @@ private fun Timeline(state: PlayerHudState, modifier: Modifier) {
                 .weight(1f)
                 .height(26.dp)
                 .padding(horizontal = 12.dp)
+                .pointerInput(duration) {
+                    if (duration <= 0) return@pointerInput
+                    fun at(x: Float) = (x / size.width).coerceIn(0f, 1f).let { (it * duration).toLong() }
+                    awaitEachGesture {
+                        var last = awaitFirstDown().position.x
+                        state.actions.seekTo(at(last), done = false)
+                        drag(currentEvent.changes.first().id) { change ->
+                            last = change.position.x
+                            change.consume()
+                            state.actions.seekTo(at(last), done = false)
+                        }
+                        state.actions.seekTo(at(last), done = true)
+                    }
+                }
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
                     val forward = when (event.key) {
