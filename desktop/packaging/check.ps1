@@ -7,6 +7,10 @@ $out = "$root\build\check"
 $data = "$out\data"
 New-Item -ItemType Directory -Force $data | Out-Null
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -Namespace Native -Name Gdi -MemberDefinition '
+[DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, int op);
+[DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr window);
+[DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr window, IntPtr dc);'
 
 trap {
   Get-Content "$data\streamhub.log" -ErrorAction SilentlyContinue
@@ -17,7 +21,12 @@ function Shot($name) {
   $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $image = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($image)
-  $g.CopyFromScreen(0, 0, 0, 0, $image.Size)
+  $to = $g.GetHdc()
+  $screen = [Native.Gdi]::GetDC([IntPtr]::Zero)
+  # SRCCOPY + CAPTUREBLT: with see-through windows (the player's controls).
+  [Native.Gdi]::BitBlt($to, 0, 0, $b.Width, $b.Height, $screen, 0, 0, 0x40CC0020) | Out-Null
+  [Native.Gdi]::ReleaseDC([IntPtr]::Zero, $screen) | Out-Null
+  $g.ReleaseHdc($to)
   $image.Save("$out\$name.png")
 }
 
@@ -38,7 +47,7 @@ Shot "1-home"
 # A second start hands the film to the window that is already open.
 Start-Process -FilePath $exe -ArgumentList "--data=`"$data`"", "`"$film`""
 WaitForLog "Playing testfilm: 640" 60
-Start-Sleep 1
+WaitForLog "Full screen: true" 20
 Shot "2-playing"
 [System.Windows.Forms.SendKeys]::SendWait("c")
 Start-Sleep 2

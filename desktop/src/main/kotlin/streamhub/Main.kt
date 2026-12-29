@@ -286,20 +286,24 @@ private fun MainWindow(onClose: () -> Unit) {
         LaunchedEffect(fullscreen) {
             while (!window.isShowing) delay(16)
             if (fullscreen && state.placement != WindowPlacement.Fullscreen) before = state.placement
-            // Repeated for a moment: a change made while the window is still opening or resizing can get lost.
-            repeat(8) {
-                if (fullscreen) {
-                    state.placement = WindowPlacement.Fullscreen
-                    if (window.placement != WindowPlacement.Fullscreen) window.placement = WindowPlacement.Fullscreen
-                } else if (window.placement == WindowPlacement.Fullscreen) {
+            // In steps, checked for a moment: a change made while the window is still opening or resizing can get lost.
+            repeat(12) {
+                when {
+                    fullscreen && window.placement == WindowPlacement.Maximized -> window.placement = WindowPlacement.Floating
+                    fullscreen && window.placement != WindowPlacement.Fullscreen -> window.placement = WindowPlacement.Fullscreen
+                    // Windows can put the restored window over the full screen one: once more.
+                    fullscreen && !coversScreen(window) -> window.placement = WindowPlacement.Floating
+                    fullscreen -> state.placement = WindowPlacement.Fullscreen
                     // Through the normal size: straight to maximized would stay full screen.
-                    window.placement = WindowPlacement.Floating
-                } else if (window.placement != before || state.placement != before) {
-                    window.placement = before
-                    state.placement = before
+                    window.placement == WindowPlacement.Fullscreen -> window.placement = WindowPlacement.Floating
+                    window.placement != before || state.placement != before -> {
+                        window.placement = before
+                        state.placement = before
+                    }
                 }
-                delay(120)
+                delay(150)
             }
+            if (fullscreen) println("Full screen: ${coversScreen(window)} (${window.placement}, ${window.bounds})")
         }
         CompositionLocalProvider(LocalContext provides app) {
             ScaledContent {
@@ -316,6 +320,8 @@ private fun MainWindow(onClose: () -> Unit) {
         }
     }
 }
+
+private fun coversScreen(window: java.awt.Window) = window.bounds.contains(window.graphicsConfiguration.bounds)
 
 /** The last key the pages themselves got; dialogs lie outside them. */
 private var seenByPages: Any? = null
