@@ -8,12 +8,16 @@ $data = "$out\data"
 New-Item -ItemType Directory -Force $data | Out-Null
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
+trap {
+  Get-Content "$data\streamhub.log" -ErrorAction SilentlyContinue
+  break
+}
+
 function Shot($name) {
   $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $image = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($image)
-  $op = [System.Drawing.CopyPixelOperation]::SourceCopy -bor [System.Drawing.CopyPixelOperation]::CaptureBlt
-  $g.CopyFromScreen(0, 0, 0, 0, $image.Size, $op)
+  $g.CopyFromScreen(0, 0, 0, 0, $image.Size)
   $image.Save("$out\$name.png")
 }
 
@@ -23,7 +27,6 @@ function WaitForLog($text, $seconds) {
     Start-Sleep 1
   }
   Shot "failed"
-  Get-Content "$data\streamhub.log" -ErrorAction SilentlyContinue
   throw "Not seen in the log: $text"
 }
 
