@@ -96,12 +96,6 @@ fun PlayerScreen(app: StreamHubApp, window: ComposeWindow, request: PlayRequest,
     }
     LaunchedEffect(fullscreen) { windows.fullscreen = fullscreen }
     LaunchedEffect(Unit) {
-        while (true) {
-            delay(3_000)
-            println("DBG panel=${session?.hud?.panel} controls=${session?.hud?.controlsVisible} " + runCatching { windows.report() })
-        }
-    }
-    LaunchedEffect(Unit) {
         // (Opened with a file, StreamHub gets here before its window is on screen.)
         while (!window.isShowing) delay(16)
         windows.show()
@@ -216,18 +210,6 @@ private class PlayerWindows private constructor(private val main: ComposeWindow)
         private var windows: PlayerWindows? = null
 
         fun of(main: ComposeWindow) = windows?.takeIf { it.main == main } ?: PlayerWindows(main).also { windows = it }
-    }
-
-    /** Temporary: why don't the controls show on Windows? */
-    fun report(): String {
-        val image = BufferedImage(overlay.width, overlay.height, BufferedImage.TYPE_INT_ARGB)
-        image.createGraphics().also { overlay.rootPane.paint(it) }.dispose()
-        var drawn = 0
-        for (x in 0 until image.width step 8) for (y in 0 until image.height step 8) if (image.getRGB(x, y) ushr 24 > 16) drawn++
-        val seen = java.awt.Robot().createScreenCapture(overlay.bounds)
-        return "api=${panel.renderApi} drawn=$drawn of ${image.width * image.height / 64} overlay=${overlay.bounds} showing=${overlay.isShowing} " +
-            "translucency=${overlay.graphicsConfiguration.isTranslucencyCapable} video=${video.bounds} focused=${video.isFocused}/${main.isFocused} " +
-            "right=${Integer.toHexString(image.getRGB(image.width - 40, image.height / 2))} screen=${Integer.toHexString(seen.getRGB(seen.width - 40, seen.height / 2))}"
     }
 }
 

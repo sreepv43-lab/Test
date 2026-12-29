@@ -139,11 +139,14 @@ private val crashHandler = WindowExceptionHandlerFactory {
     }
 }
 
-/** %LOCALAPPDATA%\StreamHub (settings, history, cache); ~/.local/share/StreamHub elsewhere. */
+/**
+ * %LOCALAPPDATA%\StreamHub Data (settings, history, cache); ~/.local/share/StreamHub Data elsewhere.
+ * Never %LOCALAPPDATA%\StreamHub: the program is installed there, and updates empty that folder.
+ */
 private fun dataDir(chosen: String?): File {
     (chosen ?: System.getProperty("streamhub.data"))?.let { return File(it).apply { mkdirs() } }
     val base = System.getenv("LOCALAPPDATA") ?: (System.getProperty("user.home") + "/.local/share")
-    return File(base, "StreamHub").apply { mkdirs() }
+    return File(base, "StreamHub Data").apply { mkdirs() }
 }
 
 /** The look of the TV demo from the start; everything can be changed in Settings. */

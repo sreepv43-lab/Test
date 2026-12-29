@@ -262,6 +262,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "The installer wasn't built" }
           Copy-Item (Get-ChildItem "desktop/build/installer/out/*.exe" | Select-Object -First 1).FullName desktop/build/installer/out/streamhub-windows.exe
 
+      - name: Check the installer
+        shell: pwsh
+        timeout-minutes: 10
+        run: ./desktop/packaging/check-installer.ps1 desktop/build/installer/out/streamhub-windows.exe
+
       - uses: actions/upload-artifact@v4
         with:
           name: streamhub-windows

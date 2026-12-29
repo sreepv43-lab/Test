@@ -50,9 +50,16 @@ WaitForLog "Playing testfilm: 640" 60
 Start-Sleep 4
 Shot "2-playing"
 [System.Windows.Forms.SendKeys]::SendWait("c")
-Start-Sleep 2
+Start-Sleep 3
 Shot "3-languages"
+# The panel is dark and covers the film's bright right edge; without it the controls don't show.
+$picture = New-Object System.Drawing.Bitmap "$out\3-languages.png"
+$pixel = $picture.GetPixel($picture.Width - 40, [int]($picture.Height / 2))
+$picture.Dispose()
+if ($pixel.R -gt 60) { throw "The player's controls aren't visible over the film ($pixel)" }
 [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+Start-Sleep 1
+[System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
 Start-Sleep 1
 Shot "4-controls"
 [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
@@ -61,25 +68,8 @@ Start-Sleep 1
 Start-Sleep 4
 Shot "5-back"
 
-# Temporary: which setting makes the controls visible?
-$variants = @{ soft = "-Dskiko.renderApi=SOFTWARE"; noj2d = "-Dsun.java2d.d3d=false -Dsun.java2d.noddraw=true"; noflip = "-Dstreamhub.mpv=d3d11-flip=no" }
-foreach ($name in $variants.Keys) {
-  Get-Content "$data\streamhub.log"
-  Stop-Process -Name StreamHub
-  Start-Sleep 2
-  Remove-Item -Recurse -Force $data; New-Item -ItemType Directory -Force $data | Out-Null
-  $env:JAVA_TOOL_OPTIONS = $variants[$name]
-  Start-Process -FilePath $exe -ArgumentList "--data=`"$data`"", "`"$film`""
-  WaitForLog "Playing testfilm: 640" 60
-  Start-Sleep 3
-  [System.Windows.Forms.SendKeys]::SendWait("c")
-  Start-Sleep 4
-  Shot "v-$name"
-}
-
 $log = Get-Content "$data\streamhub.log"
 $log
 if (-not (Get-Process StreamHub -ErrorAction SilentlyContinue)) { throw "StreamHub closed by itself" }
 if ($log -match "warm-up failed|UnsatisfiedLinkError|Exception") { throw "Errors in the log" }
 Stop-Process -Name StreamHub
-throw "Diagnosing: nothing to publish yet"
