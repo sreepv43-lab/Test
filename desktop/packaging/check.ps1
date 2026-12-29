@@ -47,7 +47,7 @@ Shot "1-home"
 # A second start hands the film to the window that is already open.
 Start-Process -FilePath $exe -ArgumentList "--data=`"$data`"", "`"$film`""
 WaitForLog "Playing testfilm: 640" 60
-WaitForLog "Full screen: true" 20
+Start-Sleep 4
 Shot "2-playing"
 [System.Windows.Forms.SendKeys]::SendWait("c")
 Start-Sleep 2
@@ -61,8 +61,25 @@ Start-Sleep 1
 Start-Sleep 4
 Shot "5-back"
 
+# Temporary: which setting makes the controls visible?
+$variants = @{ soft = "-Dskiko.renderApi=SOFTWARE"; noj2d = "-Dsun.java2d.d3d=false -Dsun.java2d.noddraw=true"; noflip = "-Dstreamhub.mpv=d3d11-flip=no" }
+foreach ($name in $variants.Keys) {
+  Get-Content "$data\streamhub.log"
+  Stop-Process -Name StreamHub
+  Start-Sleep 2
+  Remove-Item -Recurse -Force $data; New-Item -ItemType Directory -Force $data | Out-Null
+  $env:JAVA_TOOL_OPTIONS = $variants[$name]
+  Start-Process -FilePath $exe -ArgumentList "--data=`"$data`"", "`"$film`""
+  WaitForLog "Playing testfilm: 640" 60
+  Start-Sleep 3
+  [System.Windows.Forms.SendKeys]::SendWait("c")
+  Start-Sleep 4
+  Shot "v-$name"
+}
+
 $log = Get-Content "$data\streamhub.log"
 $log
 if (-not (Get-Process StreamHub -ErrorAction SilentlyContinue)) { throw "StreamHub closed by itself" }
 if ($log -match "warm-up failed|UnsatisfiedLinkError|Exception") { throw "Errors in the log" }
 Stop-Process -Name StreamHub
+throw "Diagnosing: nothing to publish yet"

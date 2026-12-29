@@ -31,7 +31,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposePanel
 import androidx.compose.ui.awt.ComposeWindow
-import androidx.compose.ui.awt.SwingPanel
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -76,111 +75,159 @@ import javax.swing.SwingUtilities
 import javax.swing.Timer
 
 /**
- * The player: mpv draws straight into a native surface covering [window] (so the graphics card does
- * all the work), and the controls sit in a see-through window exactly on top of it.
+ * The player, in two windows of its own on top of [window]: a borderless one mpv draws straight into
+ * (so the graphics card does all the work), covering the screen or [window]'s content, and a
+ * see-through one with the controls. [window] itself stays as it is.
  */
 @Composable
-fun PlayerScreen(app: StreamHubApp, window: ComposeWindow, request: PlayRequest, onToggleFullscreen: () -> Unit) {
-    val canvas = remember { Canvas().apply { background = java.awt.Color.BLACK } }
+fun PlayerScreen(app: StreamHubApp, window: ComposeWindow, request: PlayRequest, fullscreen: Boolean, onToggleFullscreen: () -> Unit) {
     var session by remember { mutableStateOf<PlayerSession?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
+    val toggle by rememberUpdatedState(onToggleFullscreen)
+    Box(Modifier.fillMaxSize().background(Color.Black))
 
-    SwingPanel(background = Color.Black, factory = { canvas }, modifier = Modifier.fillMaxSize())
-
+    val windows = remember {
+        PlayerWindows.of(window).apply {
+            controls = {
+                val current = session
+                if (current != null) PlayerOverlay(current) { toggle() } else StartingOverlay(problem)
+            }
+        }
+    }
+    LaunchedEffect(fullscreen) { windows.fullscreen = fullscreen }
     LaunchedEffect(Unit) {
-        // The surface gets its native window once it is on screen.
-        while (!canvas.isDisplayable) delay(16)
+        while (true) {
+            delay(3_000)
+            println("DBG panel=${session?.hud?.panel} controls=${session?.hud?.controlsVisible} " + runCatching { windows.report() })
+        }
+    }
+    LaunchedEffect(Unit) {
+        // (Opened with a file, StreamHub gets here before its window is on screen.)
+        while (!window.isShowing) delay(16)
+        windows.show()
         try {
-            session = PlayerSession(app, request, Native.getComponentID(canvas)) { next -> PlayerActivity.request = next }
+            session = PlayerSession(app, request, Native.getComponentID(windows.canvas)) { next -> PlayerActivity.request = next }
         } catch (e: Throwable) {
             e.printStackTrace()
             problem = "The player couldn't start: ${e.message}"
         }
     }
-    DisposableEffect(Unit) { onDispose { session?.close() } }
-
-    // (Opened with a file, StreamHub gets here before its window is on screen.)
-    var showing by remember { mutableStateOf(window.isShowing) }
-    LaunchedEffect(Unit) {
-        while (!window.isShowing) delay(16)
-        showing = true
-    }
-    if (showing) Overlay(window) {
-        val current = session
-        when {
-            current != null -> PlayerOverlay(current, onToggleFullscreen)
-            else -> StartingOverlay(problem)
+    DisposableEffect(Unit) {
+        onDispose {
+            session?.close()
+            windows.hide()
         }
     }
 }
 
-/**
- * A see-through window that covers [window]'s content and follows it. A plain Swing one, with Compose
- * drawing through Swing (compose.swing.render.on.graphics, see main): Windows then blends it over the
- * film on every computer, while Compose's own transparent windows stay invisible with some graphics cards.
- */
-@Composable
-private fun Overlay(window: ComposeWindow, content: @Composable () -> Unit) {
-    val current by rememberUpdatedState(content)
-    val dialog = remember {
-        JDialog(window).apply {
-            title = "StreamHub player"
-            isUndecorated = true
-            focusableWindowState = false
-            background = java.awt.Color(0, 0, 0, 0)
-            rootPane.isOpaque = false
-            (contentPane as JComponent).isOpaque = false
-            contentPane.add(
-                ComposePanel().apply {
-                    isOpaque = false
-                    background = java.awt.Color(0, 0, 0, 0)
-                    setContent { ScaledContent { StreamHubTheme(Palettes.Midnight, cinema = true) { current() } } }
-                },
-            )
+private class PlayerWindows private constructor(private val main: ComposeWindow) {
+    var controls by mutableStateOf<@Composable () -> Unit>({})
+    val canvas = Canvas().apply { background = java.awt.Color.BLACK }
+
+    var fullscreen = false
+        set(value) {
+            field = value
+            follow()
         }
+
+    private val video = JDialog(main).apply {
+        title = "StreamHub player"
+        isUndecorated = true
+        contentPane.background = java.awt.Color.BLACK
+        contentPane.add(canvas)
     }
-    DisposableEffect(dialog) {
-        fun follow() {
-            if (!window.isShowing) return
-            val place = java.awt.Rectangle(window.contentPane.locationOnScreen, window.contentPane.size)
-            if (dialog.bounds != place) dialog.bounds = place
-        }
-        val listener = object : ComponentAdapter() {
-            override fun componentMoved(e: ComponentEvent?) = follow()
-            override fun componentResized(e: ComponentEvent?) = follow()
-        }
-        window.addComponentListener(listener)
-        window.contentPane.addComponentListener(listener)
-        // Checked regularly: some changes (going full screen while opening) are reported late or not at all.
-        val timer = Timer(200) { follow() }.apply { start() }
-        // The main window keeps the keyboard; what is typed goes to the controls.
-        val panel = dialog.contentPane.getComponent(0) as ComposePanel
-        val keys = KeyEventDispatcher { event ->
-            val target = panel.components.firstOrNull { it.keyListeners.isNotEmpty() }
-            if (target == null || SwingUtilities.getWindowAncestor(event.component) != window) return@KeyEventDispatcher false
-            val copy = AwtKeyEvent(target, event.id, event.`when`, event.modifiersEx, event.keyCode, event.keyChar, event.keyLocation)
-            target.keyListeners.forEach {
-                when (event.id) {
-                    AwtKeyEvent.KEY_PRESSED -> it.keyPressed(copy)
-                    AwtKeyEvent.KEY_RELEASED -> it.keyReleased(copy)
-                    else -> it.keyTyped(copy)
-                }
+
+    /**
+     * Compose draws here through Swing (compose.swing.render.on.graphics, see main). It never takes
+     * the keyboard: what is typed in the other windows is passed on to it.
+     */
+    private val panel = ComposePanel().apply {
+        isOpaque = false
+        background = java.awt.Color(0, 0, 0, 0)
+        setContent { ScaledContent { StreamHubTheme(Palettes.Midnight, cinema = true) { controls() } } }
+    }
+    private val overlay = JDialog(video).apply {
+        title = "StreamHub controls"
+        isUndecorated = true
+        focusableWindowState = false
+        background = java.awt.Color(0, 0, 0, 0)
+        rootPane.isOpaque = false
+        (contentPane as JComponent).isOpaque = false
+        contentPane.add(panel)
+    }
+
+    // Checked regularly: some moves and size changes are reported late or not at all.
+    private val timer = Timer(200) { follow() }
+    private val listener = object : ComponentAdapter() {
+        override fun componentMoved(e: ComponentEvent?) = follow()
+        override fun componentResized(e: ComponentEvent?) = follow()
+    }
+    private val keys = KeyEventDispatcher { event ->
+        val target = panel.components.firstOrNull { it.keyListeners.isNotEmpty() }
+        val source = event.component as? java.awt.Window ?: SwingUtilities.getWindowAncestor(event.component)
+        if (target == null || source != main && source != video) return@KeyEventDispatcher false
+        val copy = AwtKeyEvent(target, event.id, event.`when`, event.modifiersEx, event.keyCode, event.keyChar, event.keyLocation)
+        target.keyListeners.forEach {
+            when (event.id) {
+                AwtKeyEvent.KEY_PRESSED -> it.keyPressed(copy)
+                AwtKeyEvent.KEY_RELEASED -> it.keyReleased(copy)
+                else -> it.keyTyped(copy)
             }
-            true
         }
-        val focusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
-        focusManager.addKeyEventDispatcher(keys)
+        true
+    }
+
+    fun show() {
         follow()
-        dialog.isVisible = true
+        video.isVisible = true
+        overlay.isVisible = true
         // Compose only lets something be selected while its component has the focus.
         panel.components.forEach { c -> c.focusListeners.forEach { it.focusGained(FocusEvent(c, FocusEvent.FOCUS_GAINED)) } }
-        onDispose {
-            timer.stop()
-            focusManager.removeKeyEventDispatcher(keys)
-            window.removeComponentListener(listener)
-            window.contentPane.removeComponentListener(listener)
-            dialog.dispose()
-        }
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(keys)
+        main.addComponentListener(listener)
+        timer.start()
+        // In front with the focus, Windows also hides the taskbar behind it.
+        video.toFront()
+        video.requestFocus()
+    }
+
+    private fun follow() {
+        if (!main.isShowing) return
+        val place = if (fullscreen) main.graphicsConfiguration.bounds else java.awt.Rectangle(main.contentPane.locationOnScreen, main.contentPane.size)
+        if (video.bounds == place && overlay.bounds == place) return
+        video.bounds = place
+        overlay.bounds = place
+        overlay.toFront()
+    }
+
+    /** Kept for the next film. */
+    fun hide() {
+        timer.stop()
+        controls = {}
+        main.removeComponentListener(listener)
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(keys)
+        overlay.isVisible = false
+        video.isVisible = false
+        main.toFront()
+        main.requestFocus()
+    }
+
+    companion object {
+        private var windows: PlayerWindows? = null
+
+        fun of(main: ComposeWindow) = windows?.takeIf { it.main == main } ?: PlayerWindows(main).also { windows = it }
+    }
+
+    /** Temporary: why don't the controls show on Windows? */
+    fun report(): String {
+        val image = BufferedImage(overlay.width, overlay.height, BufferedImage.TYPE_INT_ARGB)
+        image.createGraphics().also { overlay.rootPane.paint(it) }.dispose()
+        var drawn = 0
+        for (x in 0 until image.width step 8) for (y in 0 until image.height step 8) if (image.getRGB(x, y) ushr 24 > 16) drawn++
+        val seen = java.awt.Robot().createScreenCapture(overlay.bounds)
+        return "api=${panel.renderApi} drawn=$drawn of ${image.width * image.height / 64} overlay=${overlay.bounds} showing=${overlay.isShowing} " +
+            "translucency=${overlay.graphicsConfiguration.isTranslucencyCapable} video=${video.bounds} focused=${video.isFocused}/${main.isFocused} " +
+            "right=${Integer.toHexString(image.getRGB(image.width - 40, image.height / 2))} screen=${Integer.toHexString(seen.getRGB(seen.width - 40, seen.height / 2))}"
     }
 }
 

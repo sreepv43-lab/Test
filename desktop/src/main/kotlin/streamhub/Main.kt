@@ -246,12 +246,12 @@ private fun MainWindow(onClose: () -> Unit) {
         placement = if (prefs.getBoolean("maximized", true)) WindowPlacement.Maximized else WindowPlacement.Floating,
         size = DpSize(prefs.getInt("width", 1280).dp, prefs.getInt("height", 760).dp),
     )
-    var fullscreen by remember { mutableStateOf(false) }
+    // Films open in full screen, unless it was switched off the last time one played.
+    var fullscreen by remember { mutableStateOf(prefs.getBoolean("player_fullscreen", true)) }
 
     val request = PlayerActivity.request
     LaunchedEffect(state.placement, state.size) {
-        delay(1_500)
-        if (fullscreen || state.placement == WindowPlacement.Fullscreen) return@LaunchedEffect
+        delay(500)
         val editor = prefs.edit().putBoolean("maximized", state.placement == WindowPlacement.Maximized)
         if (state.placement == WindowPlacement.Floating) editor.putInt("width", state.size.width.value.toInt()).putInt("height", state.size.height.value.toInt())
         editor.apply()
@@ -262,12 +262,6 @@ private fun MainWindow(onClose: () -> Unit) {
         state = state,
         title = request?.title?.let { "$it – StreamHub" } ?: "StreamHub",
         icon = painterResource("icon.png"),
-        onPreviewKeyEvent = { event ->
-            if (event.key == Key.F11 && event.type == KeyEventType.KeyDown) {
-                if (KeyRepeats.current == 0) fullscreen = !fullscreen
-                true
-            } else false
-        },
         // Reached only by keys nothing used.
         onKeyEvent = { event -> event.type == KeyEventType.KeyDown && moveInDialog(event.awtEventOrNull) },
     ) {
@@ -280,45 +274,13 @@ private fun MainWindow(onClose: () -> Unit) {
                 window.requestFocus()
             }
         }
-        // Films open in full screen, unless it was switched off the last time one played.
-        LaunchedEffect(request != null) { fullscreen = request != null && prefs.getBoolean("player_fullscreen", true) }
-        // What the window goes back to after full screen.
-        var before by remember { mutableStateOf(state.placement) }
-        LaunchedEffect(fullscreen, request) {
-            while (!window.isShowing) delay(16)
-            if (fullscreen && state.placement != WindowPlacement.Fullscreen) before = state.placement
-            // In steps, checked for a moment: a change made while the window is still opening or resizing can get lost.
-            repeat(12) {
-                when {
-                    fullscreen && window.placement == WindowPlacement.Maximized -> window.placement = WindowPlacement.Floating
-                    fullscreen && window.placement != WindowPlacement.Fullscreen -> window.placement = WindowPlacement.Fullscreen
-                    // Windows can put the restored window over the full screen one: once more.
-                    fullscreen && !coversScreen(window) -> window.placement = WindowPlacement.Floating
-                    fullscreen -> {
-                        state.placement = WindowPlacement.Fullscreen
-                        setTitleBar(window, false)
-                    }
-                    // Through the normal size: straight to maximized would stay full screen.
-                    window.placement == WindowPlacement.Fullscreen -> {
-                        window.placement = WindowPlacement.Floating
-                        setTitleBar(window, true)
-                    }
-                    window.placement != before || state.placement != before -> {
-                        window.placement = before
-                        state.placement = before
-                    }
-                }
-                delay(150)
-            }
-            if (fullscreen) println("Full screen: ${coversScreen(window) && !hasTitleBar(window)} (${window.placement}, ${window.bounds})")
-        }
         CompositionLocalProvider(LocalContext provides app) {
             ScaledContent {
                 AppContent()
             }
             if (request != null) {
                 key(request) {
-                    PlayerScreen(app, window, request, onToggleFullscreen = {
+                    PlayerScreen(app, window, request, fullscreen, onToggleFullscreen = {
                         fullscreen = !fullscreen
                         prefs.edit().putBoolean("player_fullscreen", fullscreen).apply()
                     })
@@ -327,8 +289,6 @@ private fun MainWindow(onClose: () -> Unit) {
         }
     }
 }
-
-private fun coversScreen(window: java.awt.Window) = window.bounds.contains(window.graphicsConfiguration.bounds)
 
 /** The last key the pages themselves got; dialogs lie outside them. */
 private var seenByPages: Any? = null
