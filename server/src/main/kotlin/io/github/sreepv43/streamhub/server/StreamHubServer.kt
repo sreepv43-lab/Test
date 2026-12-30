@@ -36,7 +36,12 @@ class StreamHubServer(
         private set
     private val failedPairings = ArrayDeque<Long>()
 
-    val downloads = Downloads(dataDir, { config().storages }, configureTorrents)
+    /** When a device last received part of a film. */
+    @Volatile var lastStreamed = 0L
+
+    val downloads = Downloads(dataDir, { config().storages }, configureTorrents, watching = {
+        lastStreamed > 0 && System.currentTimeMillis() - lastStreamed < WATCHING_MS
+    })
     val library = Library(dataDir, { config().storages }, { downloads.list() }, minVideoBytes)
     private var http: HttpServer? = null
 
@@ -223,6 +228,7 @@ class StreamHubServer(
     }
 
     companion object {
+        private const val WATCHING_MS = 60_000L
         private const val MAX_FAILED_PAIRINGS = 5
 
         /** The port in [dataDir]'s config, read without starting anything. */

@@ -24,6 +24,7 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.widget.ImageView
 import android.widget.LinearLayout
+import coil.imageLoader
 import coil.load
 import android.widget.TextView
 import android.widget.Toast
@@ -39,7 +40,10 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.common.Format
 import androidx.media3.exoplayer.DecoderReuseEvaluation
@@ -155,6 +159,9 @@ class PlayerActivity : ComponentActivity() {
     private var hudHide: Job? = null
     private var lastStatusLine = ""
     private var bufferingSince = 0L
+    private val throughput = Throughput()
+    private var memoryRetries = 0
+    private var lastMemoryRetry = 0L
     private var bufferingDismissed = false
     private var hudStreams: List<Stream> = emptyList()
     private var sourcesJob: Job? = null
@@ -272,6 +279,13 @@ class PlayerActivity : ComponentActivity() {
         val torrent = TorrentLinks.parseLogicalUrl(request.url)
         val httpFactory = OkHttpDataSource.Factory(if (torrent != null) container.torrentHttp else container.mediaHttp)
             .setDefaultRequestProperties(request.headers)
+            .setTransferListener(object : TransferListener {
+                override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+                override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+                override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) =
+                    throughput.add(bytesTransferred)
+                override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+            })
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
         val settings = container.settings
         // Get the torrent going while subtitles are looked up.
@@ -286,11 +300,14 @@ class PlayerActivity : ComponentActivity() {
                 startBuffer,
                 maxOf(startBuffer * 2, MIN_REBUFFER_MS),
             )
+            .setTargetBufferBytes(Throughput.bufferBytes(Runtime.getRuntime().maxMemory()))
             .build()
 
         val exo = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
+            // Keeps Wi-Fi out of its power saving while a film plays.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             // The player's own rewind/forward buttons.
             .setSeekBackIncrementMs(settings.seekBackSeconds.value * 1_000L)
             .setSeekForwardIncrementMs(settings.seekForwardSeconds.value * 1_000L)
@@ -350,14 +367,26 @@ class PlayerActivity : ComponentActivity() {
                     exo.prepare()
                     return
                 }
+                val outOfMemory = generateSequence<Throwable>(error) { it.cause }.take(10).any { it is OutOfMemoryError }
+                if (outOfMemory) {
+                    // Make room (posters are loaded again when needed) and carry on where it stopped.
+                    imageLoader.memoryCache?.clear()
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastMemoryRetry > MEMORY_RETRY_RESET_MS) memoryRetries = 0
+                    if (memoryRetries < 2) {
+                        memoryRetries++
+                        lastMemoryRetry = now
+                        exo.prepare()
+                        return
+                    }
+                }
                 // A torrent whose storage is missing or full: say so, rather than a code.
                 val storageProblem = torrent?.let { container.torrents.problemFor(it.first) }
                 hud?.let { h ->
                     h.panel = null
                     h.problem = HudProblem(
                         if (storageProblem != null) "Storage unavailable" else "Unable to play this source",
-                        storageProblem ?: "The TV couldn't play this file (${error.errorCodeName}). Another source, often a " +
-                            "1080p one with H.264 video, usually works.",
+                        storageProblem ?: problemText(error, outOfMemory),
                         buffering = false,
                     )
                     return
@@ -574,6 +603,7 @@ class PlayerActivity : ComponentActivity() {
             var lastStats: TorrentStats? = null
             while (isActive && player === exo) {
                 val waiting = exo.playbackState != Player.STATE_READY
+                throughput.sample(SystemClock.elapsedRealtime(), exo.isLoading)
                 val line: CharSequence = if (torrent != null) {
                     // Tells the engine where playback is (it puts that part first) and gets back how
                     // much video from there is downloaded without gaps.
@@ -606,7 +636,7 @@ class PlayerActivity : ComponentActivity() {
                         )
                     }
                 } else {
-                    statsLine("Buffered" to "${exo.bufferedPercentage}%")
+                    statsLine(*listOfNotNull("Buffered" to "${exo.bufferedPercentage}%", throughput.mbps()?.let { "Speed" to "%.0f Mbit/s".format(it) }).toTypedArray())
                 }
                 if (!firstFrameShown) {
                     loadingStats.text = line
@@ -828,6 +858,29 @@ class PlayerActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    /** What the film needs on average (known for the Home Server's files). */
+    private fun filmMbps(exo: ExoPlayer): Double? {
+        val server = container.homeServer
+        if (!server.configured || !request.url.startsWith(server.mediaUrl(""))) return null
+        val id = request.url.substringAfterLast('/')
+        val size = server.library.value.firstOrNull { it.id == id }?.sizeBytes ?: return null
+        return Throughput.needed(size, exo.duration.takeIf { it != C.TIME_UNSET } ?: return null)
+    }
+
+    private fun problemText(error: PlaybackException, outOfMemory: Boolean): String {
+        val cause = generateSequence<Throwable>(error) { it.cause }.take(10).last()
+        val detail = "${error.errorCodeName}: ${cause.javaClass.simpleName}" + cause.message?.let { " " + it.take(120) }.orEmpty()
+        return when {
+            outOfMemory -> "The TV ran out of memory for this film. Close other apps or restart the TV, or choose a smaller file."
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                "The connection to where this film comes from was lost. Try again continues where it stopped.\n\n$detail"
+            error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ->
+                "The TV couldn't read this file any further; a part of it may be damaged or missing.\n\n$detail"
+            else -> "The TV couldn't play this file. Another source, often a 1080p one with H.264 video, usually works.\n\n$detail"
+        }
+    }
+
     private fun updateHud(exo: ExoPlayer, h: PlayerHudState) {
         h.positionMs = exo.currentPosition
         h.durationMs = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
@@ -856,7 +909,8 @@ class PlayerActivity : ComponentActivity() {
             val now = SystemClock.elapsedRealtime()
             if (bufferingSince == 0L) bufferingSince = now
             val message = "Playback paused because the next part of the video isn't here yet." +
-                lastStatusLine.takeIf { it.isNotBlank() }?.let { "\n\n$it" }.orEmpty()
+                (Throughput.describe(throughput.mbps(), filmMbps(exo)).takeIf { TorrentLinks.parseLogicalUrl(request.url) == null }
+                    ?: lastStatusLine.takeIf { it.isNotBlank() })?.let { "\n\n$it" }.orEmpty()
             val current = h.problem
             if (current?.buffering == true) {
                 h.problem = current.copy(message = message)
@@ -1319,6 +1373,8 @@ class PlayerActivity : ComponentActivity() {
             }
         } else {
             mediaUrl?.let { url -> Uri.parse(url).host?.let { lines += "Source" to it } }
+            throughput.mbps()?.let { lines += "Speed" to "%.0f Mbit/s".format(it) }
+            exo?.let(::filmMbps)?.let { lines += "Film needs" to "about %.0f Mbit/s".format(it) }
         }
         if (exo != null) {
             lines += "Buffered" to formatTime((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0))
@@ -1673,6 +1729,7 @@ class PlayerActivity : ComponentActivity() {
         private const val ENGINE_WAIT_MS = 1_500L
         private const val LATE_SUBTITLES_MAX_MS = 180_000L
         private const val MIN_REBUFFER_MS = 2_000
+        private const val MEMORY_RETRY_RESET_MS = 120_000L
         private const val AUDIO_INFO_MS = 8_000L
         private const val PULSE_MS = 900L
         private const val FILL_STEP_MS = 950L

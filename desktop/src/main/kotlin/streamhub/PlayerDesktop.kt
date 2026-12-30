@@ -131,6 +131,7 @@ class PlayerSession(
     private var latestStats: TorrentStats? = null
     private var latestReadyMs: Long? = null
     private var bufferingSince = 0L
+    private var receivingMbps: Double? = null
     private var bufferingDismissed = false
 
     private val seekSteps = SeekSteps { SystemClock.elapsedRealtime() }
@@ -307,6 +308,7 @@ class PlayerSession(
         val duration = ms("duration")
         val buffered = ms("demuxer-cache-time")
         val isPaused = mpv.flag("pause")
+        val receiving = mpv.number("cache-speed")?.takeIf { it > 0 }?.let { it * 8 / 1_000_000 }
         val waiting = mpv.flag("paused-for-cache") || mpv.flag("seeking")
         val list = if (hud.panel == HudPanel.Languages || tracks.isEmpty()) readTracks() else tracks
         val width = mpv.number("video-params/w")?.toInt() ?: 0
@@ -325,6 +327,7 @@ class PlayerSession(
             duration?.let { durationMs = it }
             bufferedMs = buffered ?: positionMs
             paused = isPaused
+            receivingMbps = receiving
             waitingForData = waiting && !isPaused
             tracks = list
             videoHeight = height
@@ -496,7 +499,7 @@ class PlayerSession(
             val now = SystemClock.elapsedRealtime()
             if (bufferingSince == 0L) bufferingSince = now
             val message = "Playback paused because the next part of the video isn't here yet." +
-                loadingText.takeIf { torrent != null }?.let { "\n\n$it" }.orEmpty()
+                (if (torrent != null) loadingText else Throughput.describe(receivingMbps, null))?.let { "\n\n$it" }.orEmpty()
             val current = h.problem
             if (current?.buffering == true) {
                 h.problem = current.copy(message = message)

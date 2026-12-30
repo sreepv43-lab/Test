@@ -122,6 +122,10 @@ class ServerTest {
         val (code, part) = request("GET", "/media/${item.id}", token, range = "bytes=1000-1999")
         assertEquals(206, code)
         assertArrayEquals(movie.copyOfRange(1000, 2000), part)
+        // Downloads step back while a film is being watched.
+        val until = System.currentTimeMillis() + 10_000
+        while (!s.downloads.slowedForWatching && System.currentTimeMillis() < until) Thread.sleep(100)
+        assertTrue(s.downloads.slowedForWatching)
         val (whole, all) = request("GET", "/media/${item.id}?token=$token")
         assertEquals(200, whole)
         assertArrayEquals(movie, all)

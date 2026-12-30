@@ -185,6 +185,7 @@ class Api(private val server: StreamHubServer) : HttpHandler {
                 if (read < 0) break
                 out.write(buffer, 0, read)
                 left -= read
+                server.lastStreamed = System.currentTimeMillis()
             }
             out.flush()
         }
@@ -225,7 +226,7 @@ class Api(private val server: StreamHubServer) : HttpHandler {
     }
 
     companion object {
-        private const val BUFFER = 256 * 1024
+        private const val BUFFER = 1024 * 1024
         private const val MAX_BODY = 64 * 1024
         private const val NOT_HERE = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>" +
             "<body style='font-family:sans-serif;background:#111;color:#eee;padding:40px'><h2>StreamHub Server is running</h2>" +

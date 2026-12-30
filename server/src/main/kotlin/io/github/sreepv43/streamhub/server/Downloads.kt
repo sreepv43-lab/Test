@@ -41,6 +41,8 @@ class Downloads(
     private val configure: (SettingsPack) -> Unit = {},
     private val onCompleted: (Job) -> Unit = {},
     private val tickMs: Long = 1_000,
+    /** A film is being watched from this server right now. */
+    private val watching: () -> Boolean = { false },
 ) {
     private val jobs = LinkedHashMap<String, Job>()
     private val jobsFile = File(dataDir, "jobs.json")
@@ -55,6 +57,8 @@ class Downloads(
     private val http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(20)).build()
     private val session = SessionManager(false)
     private var ticks = 0L
+    private var slowed = false
+    val slowedForWatching: Boolean get() = slowed
 
     private val resumeListener = object : AlertListener {
         override fun types(): IntArray = intArrayOf(AlertType.SAVE_RESUME_DATA.swig())
@@ -293,6 +297,7 @@ class Downloads(
 
     private fun tick() {
         ticks++
+        slowWhileWatching()
         val now = System.currentTimeMillis()
         for ((id, handle) in handles.entries.toList()) {
             val job = get(id) ?: continue
@@ -362,6 +367,15 @@ class Downloads(
             }
         }
         if (ticks % SAVE_TICKS == 0L) save()
+    }
+
+    /** The film comes first: downloads share its Wi-Fi and often its drive, so they step back while it plays. */
+    private fun slowWhileWatching() {
+        val slow = watching()
+        if (slow == slowed) return
+        session.downloadRateLimit(if (slow) WATCHING_DOWNLOAD_RATE else 0)
+        session.uploadRateLimit(if (slow) WATCHING_UPLOAD_RATE else 0)
+        slowed = slow
     }
 
     private fun complete(id: String, handle: TorrentHandle) {
@@ -453,6 +467,8 @@ class Downloads(
     companion object {
         val VIDEO_EXTENSIONS = setOf("mkv", "mp4", "avi", "m4v", "mov", "ts", "m2ts", "webm", "wmv", "mpg", "mpeg")
         const val SPACE_RESERVE = 1L shl 30
+        const val WATCHING_DOWNLOAD_RATE = 300_000
+        const val WATCHING_UPLOAD_RATE = 30_000
         private const val STALL_MS = 30_000L
         private const val STORAGE_CHECK_TICKS = 5L
         private const val RESUME_SAVE_TICKS = 60L
