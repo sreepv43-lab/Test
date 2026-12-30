@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -52,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
@@ -69,7 +70,7 @@ import coil.compose.AsyncImage
 import io.github.sreepv43.streamhub.addon.Meta
 import io.github.sreepv43.streamhub.StreamHubApp
 import io.github.sreepv43.streamhub.download.CopyMatch
-import io.github.sreepv43.streamhub.download.MediaAvailability
+import io.github.sreepv43.streamhub.download.BadgeIndex
 
 val PosterWidth = 132.dp
 
@@ -252,14 +253,14 @@ fun MetaCard(
 fun downloadBadge(id: String, name: String, releaseInfo: String?): String? {
     // (Previews and tests may run without the app's container.)
     val availability = (LocalContext.current.applicationContext as? StreamHubApp)?.container?.availability ?: return null
-    val copies by availability.copies.collectAsState()
-    return remember(id, name, releaseInfo, copies) {
-        when (val b = availability.badgeFor(id, name, CopyMatch.yearOf(releaseInfo), copies)) {
-            MediaAvailability.Badge.Downloaded -> "Downloaded"
-            is MediaAvailability.Badge.Downloading -> "↓ ${b.percent}%"
-            null -> null
-        }
+    val badges = availability.badges.collectAsState()
+    // Derived: while something downloads, only the posters whose own badge changes are redrawn.
+    val badge by remember(id, name, releaseInfo) {
+        val year = CopyMatch.yearOf(releaseInfo)
+        val title by lazy(LazyThreadSafetyMode.NONE) { CopyMatch.normalize(name) }
+        derivedStateOf { badges.value.badge(id, year) { title } }
     }
+    return badge?.let { if (it == BadgeIndex.DONE) "Downloaded" else "↓ $it%" }
 }
 
 sealed interface RowState {
@@ -410,7 +411,9 @@ private suspend fun LazyListState.glideToRow(index: Int, gap: Float?) {
 
 // Keeps the (empty) bottom margin of the row above on screen, so it is already built for Up.
 private val RowTopGap = 24.dp
-private val RowGlide = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
+// Sets off at full speed: with Up/Down held, every press starts it anew, and starting slowly each
+// time would leave the page far behind the selection.
+private val RowGlide = tween<Float>(durationMillis = 220, easing = LinearOutSlowInEasing)
 
 @Composable
 fun CenteredMessage(text: String, modifier: Modifier = Modifier) {

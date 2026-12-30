@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 /**
  * Every downloaded (or downloading) copy StreamHub knows of, wherever it is: the TV, its drives and
  * the Home Server's library (which also lists films the server found in its folders). Title pages ask
- * [copiesFor]; posters ask [badgeFor]. Nothing is scanned when a page opens: the TV's finished files
+ * [copiesFor]; posters look in [badges]. Nothing is scanned when a page opens: the TV's finished files
  * are checked in the background when the downloads change (each check time-limited, as drives can
  * stall), and the server keeps its own index.
  */
@@ -60,11 +60,6 @@ class MediaAvailability(
         val playable: Boolean get() = problem == null && downloading == null
     }
 
-    sealed interface Badge {
-        data object Downloaded : Badge
-        data class Downloading(val percent: Int) : Badge
-    }
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Finished TV downloads whose file is missing right now (drive unplugged, file deleted). */
@@ -73,6 +68,19 @@ class MediaAvailability(
     val copies: StateFlow<List<Copy>> = combine(downloads.items, homeServer.library, homeServer.online, missing, media.state) { items, library, online, gone, found ->
         build(items, library, online, gone, found)
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** What posters show; changes only when a badge does (a download's next percent, a finished file). */
+    val badges: StateFlow<BadgeIndex> = copies.map { all ->
+        BadgeIndex.of(
+            all.map { copy ->
+                copy.file to when {
+                    copy.downloading != null -> (copy.downloading * 100).toInt()
+                    copy.incomplete -> null
+                    else -> BadgeIndex.DONE
+                }
+            },
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, BadgeIndex())
 
     init {
         // Only when the finished downloads change, not on every progress update.
@@ -88,13 +96,6 @@ class MediaAvailability(
     fun copiesFor(ref: TitleRef, all: List<Copy> = copies.value): List<Copy> =
         all.filter { CopyMatch.matches(ref, it.file) }
             .sortedWith(compareBy<Copy>({ !it.playable }, { it.downloading != null }, { -(it.sizeBytes ?: 0) }))
-
-    /** What a poster shows: Downloaded, or the progress of a download in progress, for any of its episodes. */
-    fun badgeFor(metaId: String, title: String, year: Int?, all: List<Copy> = copies.value): Badge? {
-        val mine = all.filter { CopyMatch.belongsTo(metaId, title, year, it.file) }
-        if (mine.any { it.downloading == null && !it.incomplete }) return Badge.Downloaded
-        return mine.mapNotNull { it.downloading }.maxOrNull()?.let { Badge.Downloading((it * 100).toInt()) }
-    }
 
     /** Checks the TV's finished files again (e.g. when a drive was plugged in). */
     fun recheck() {

@@ -44,27 +44,19 @@ object CopyMatch {
         }
     }
 
-    /** Whether [file] belongs to the title [metaId] (any episode of a series), for poster badges. */
-    fun belongsTo(metaId: String, title: String, year: Int?, file: CopyFile): Boolean {
-        if (file.metaId != null) return file.metaId == metaId
-        val name = file.parsedTitle ?: return false
-        if (normalize(name) != normalize(title)) return false
-        return file.season != null || file.year != null && file.year == year
-    }
-
     /** "The Lord of the Rings: The Return of the King" → "lord of the rings the return of the king". */
     fun normalize(title: String): String =
         Normalizer.normalize(title, Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"), "")
+            .replace(MARKS, "")
             .lowercase()
             .replace("&", " and ")
-            .replace(Regex("[^a-z0-9]+"), " ")
+            .replace(OTHERS, " ")
             .trim()
             .removePrefix("the ")
 
     /** The first year in a catalogue's "2021" or "2008–2013". */
     fun yearOf(releaseInfo: String?): Int? =
-        releaseInfo?.let { Regex("(?<!\\d)(19|20)\\d\\d(?!\\d)").find(it)?.value?.toIntOrNull() }
+        releaseInfo?.let { YEAR.find(it)?.value?.toIntOrNull() }
 
     /** Season and episode from a Stremio episode id ("tt0903747:1:2" → 1 to 2). */
     fun episodeOf(videoId: String): Pair<Int, Int>? {
@@ -73,5 +65,50 @@ object CopyMatch {
         val season = parts[parts.size - 2].toIntOrNull() ?: return null
         val episode = parts.last().toIntOrNull() ?: return null
         return season to episode
+    }
+
+    private val MARKS = Regex("\\p{M}+")
+    private val OTHERS = Regex("[^a-z0-9]+")
+    private val YEAR = Regex("(?<!\\d)(19|20)\\d\\d(?!\\d)")
+}
+
+/**
+ * What posters show for downloaded titles ([DONE], or the percentage of a download in progress),
+ * prepared once per change of the copies, off the UI thread. Asking for one poster is then a lookup:
+ * posters are built while the page moves, so they must not compare themselves with every file.
+ * Same rules as [CopyMatch.matches], but any episode of a series counts.
+ */
+data class BadgeIndex(
+    private val byId: Map<String, Int> = emptyMap(),
+    /** Files known by name only: by normalized title and year; year null: any (series). */
+    private val byName: Map<Pair<String, Int?>, Int> = emptyMap(),
+) {
+    /** [name] is the poster's title, normalized (asked for only when there are files known by name). */
+    fun badge(metaId: String, year: Int?, name: () -> String): Int? {
+        val known = byId[metaId]
+        if (known == DONE || byName.isEmpty()) return known
+        val title = name()
+        return listOfNotNull(known, byName[title to null], year?.let { byName[title to it] }).maxOrNull()
+    }
+
+    companion object {
+        /** Above every percentage. */
+        const val DONE = 101
+
+        /** From every copy's file and its state ([DONE], a percentage, or null: not worth a badge). */
+        fun of(files: List<Pair<CopyFile, Int?>>): BadgeIndex {
+            val byId = HashMap<String, Int>()
+            val byName = HashMap<Pair<String, Int?>, Int>()
+            for ((file, state) in files) {
+                if (state == null) continue
+                if (file.metaId != null) {
+                    byId[file.metaId] = maxOf(state, byId[file.metaId] ?: 0)
+                } else if (file.parsedTitle != null && (file.season != null || file.year != null)) {
+                    val key = CopyMatch.normalize(file.parsedTitle) to file.year.takeIf { file.season == null }
+                    byName[key] = maxOf(state, byName[key] ?: 0)
+                }
+            }
+            return BadgeIndex(byId, byName)
+        }
     }
 }
