@@ -201,6 +201,53 @@ class ServerTest {
     }
 
     @Test
+    fun aFilmWithMissingPartsIsMarkedAndCompletedAgain() {
+        val movie = Random(9).nextBytes(8 * 1024 * 1024)
+        val magnet = seed(movie, 47433)
+        val s = startServer(47434)
+        val token = pair(s)
+        fun finished(id: String): Job {
+            val until = System.currentTimeMillis() + 60_000
+            while (s.downloads.get(id)!!.state !in setOf(JobState.COMPLETED, JobState.ERROR) && System.currentTimeMillis() < until) Thread.sleep(100)
+            return s.downloads.get(id)!!.also { assertEquals(it.error.toString(), JobState.COMPLETED, it.state) }
+        }
+        val (_, body) = request("POST", "/api/downloads", token, """{"source":"$magnet","fileIdx":0,"title":"Gaps"}""")
+        val id = ServerJson.decodeFromString(Job.serializer(), body.decodeToString()).id
+        val file = File(finished(id).filePath!!)
+        assertTrue("a whole film isn't marked", !s.library.checkNow(id) && !s.library.items().single().incomplete)
+
+        fun damage() {
+            file.writeBytes(movie.copyOf().also { java.util.Arrays.fill(it, 4_000_000, 5_000_000, 0) })
+            file.setLastModified(System.currentTimeMillis() - 600_000)
+        }
+        damage()
+        s.library.scan()
+        assertTrue("the scan marks it", s.library.items().single { it.id == id }.incomplete)
+        assertEquals(200, request("POST", "/api/library/$id/repair", token).first)
+        finished(id)
+        assertArrayEquals(movie, file.readBytes())
+        assertTrue(!s.library.checkNow(id))
+
+        // The list forgot the download, only the file is left: the server can't tell where it came from.
+        s.downloads.remove(id, deleteFile = false)
+        damage()
+        s.library.scan()
+        val found = s.library.items().single()
+        assertTrue(found.incomplete && !found.fromDownload)
+        val (code, answer) = request("POST", "/api/library/${found.id}/repair", token)
+        assertEquals(409, code)
+        assertTrue(answer.decodeToString().contains("same source"))
+        // With the torrent's details still saved, it can.
+        File(root, "data/metadata").mkdirs()
+        File(root, "data/metadata/lost.torrent").writeBytes(TorrentBuilder().path(File(root, "seed/pack")).pieceSize(256 * 1024).generate().entry().bencode())
+        val (again, started) = request("POST", "/api/library/${found.id}/repair", token)
+        assertEquals(started.decodeToString(), 200, again)
+        val job = ServerJson.decodeFromString(Job.serializer(), started.decodeToString())
+        // (Local peers aren't found through trackers here, so only the check is expected to start.)
+        assertEquals(0, job.fileIdx)
+    }
+
+    @Test
     fun aMissingDriveStoresNothing() {
         val s = startServer(47415)
         val token = pair(s)

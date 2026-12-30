@@ -96,7 +96,7 @@ data class HudTrack(val id: String, val label: String, val detail: String, val s
 data class HudSource(val badge: String, val headline: String, val detail: String, val note: String, val playing: Boolean, val suggested: Boolean)
 
 /** A message over the picture: still waiting for data, or this source can't play. */
-data class HudProblem(val title: String, val message: String, val buffering: Boolean)
+data class HudProblem(val title: String, val message: String, val buffering: Boolean, /** Its missing parts can be downloaded. */ val incomplete: Boolean = false)
 
 /** What the player screen does when the controls are used (implemented by PlayerActivity). */
 interface PlayerHudActions {
@@ -121,6 +121,8 @@ interface PlayerHudActions {
     fun setSleep(minutes: Int)
     fun retry()
     fun dismissProblem()
+    /** Downloads the missing parts of the Home Server's file. */
+    fun repair()
 }
 
 /** Everything the Cinema player controls show; PlayerActivity keeps it up to date. */
@@ -756,6 +758,8 @@ private fun ProblemBox(state: PlayerHudState, problem: HudProblem, modifier: Mod
         Row(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             if (problem.buffering) {
                 Action("Keep waiting", accent = true, modifier = Modifier.focusRequester(first)) { state.actions.dismissProblem() }
+            } else if (problem.incomplete) {
+                Action("Download missing parts", accent = true, modifier = Modifier.focusRequester(first)) { state.actions.repair() }
             } else {
                 Action("Try again", accent = true, modifier = Modifier.focusRequester(first)) { state.actions.retry() }
             }

@@ -298,6 +298,12 @@ class PlayerSession(
             storageProblem ?: reason ?: "This file couldn't be opened or played. Another source usually works.",
             buffering = false,
         )
+        val id = container.homeServer.idOf(request.url) ?: return
+        scope.launch {
+            if (container.homeServer.check(id) && hud.problem?.buffering == false) {
+                hud.problem = HudProblem("This file is incomplete", INCOMPLETE_MESSAGE, buffering = false, incomplete = true)
+            }
+        }
     }
 
     // ---- mpv's numbers ---------------------------------------------------------------------------
@@ -759,6 +765,11 @@ class PlayerSession(
         override fun retry() {
             hud.problem = null
             open()
+        }
+
+        override fun repair() {
+            container.homeServer.idOf(request.url)?.let { io.github.sreepv43.streamhub.ui.components.StreamActions.repair(context, it) }
+            finish(null)
         }
 
         override fun dismissProblem() {

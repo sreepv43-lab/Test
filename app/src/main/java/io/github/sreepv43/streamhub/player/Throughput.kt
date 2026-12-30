@@ -52,3 +52,7 @@ class Throughput {
         fun bufferBytes(maxMemory: Long): Int = (maxMemory / 3).coerceIn(24L shl 20, 138L shl 20).toInt()
     }
 }
+
+/** Shown when the Home Server found parts of a film missing. */
+const val INCOMPLETE_MESSAGE =
+    "Parts of this film never arrived on the Home Server. It can download just the missing parts; what is already there is kept."

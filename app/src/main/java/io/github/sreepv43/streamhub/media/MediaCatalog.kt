@@ -23,6 +23,8 @@ data class MediaItem(
     val videoId: String? = null,
     /** It is a StreamHub download on this device, listed in Downloads. */
     val download: Boolean = false,
+    /** Parts of it are missing on the Home Server. */
+    val incomplete: Boolean = false,
 ) {
     val lookupKey: String get() = if (metaId != null) "id|$type|$metaId" else name.lookupKey
 }

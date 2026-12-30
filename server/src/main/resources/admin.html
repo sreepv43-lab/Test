@@ -195,7 +195,11 @@ function render(downloads) {
 
   const states = { queued: 'Waiting', metadata: 'Getting torrent details', connecting: 'Connecting to peers', downloading: 'Downloading',
     stalled: 'Waiting for peers', paused: 'Paused', checking: 'Checking files', completed: 'Completed', error: 'Error', storage_unavailable: 'Storage unavailable' };
-  document.getElementById('downloads').innerHTML = downloads.length ? downloads.map(j => {
+  const broken = s.incomplete.map(f => `<div class="row"><div class="grow"><div class="title">${esc(f.title)}</div>
+        <div class="small bad">Incomplete: parts of this film are missing</div><div class="dim small">${esc(f.fileName)} · ${esc(f.storageLabel)}</div></div>
+      <button onclick="post('library/repair', {id: '${esc(f.id)}'}).then(() => toast('Checking the file and downloading the missing parts…'))">Download missing parts</button></div>`).join('');
+  downloads = downloads.filter(j => !s.incomplete.some(f => f.id === j.id));
+  document.getElementById('downloads').innerHTML = broken + (downloads.length ? downloads.map(j => {
     const pct = j.totalBytes > 0 ? Math.floor(j.downloadedBytes * 100 / j.totalBytes) : 0;
     const active = !['completed', 'paused', 'error'].includes(j.state);
     const line = [states[j.state] || j.state,
@@ -212,7 +216,7 @@ function render(downloads) {
       ${j.state === 'paused' || j.state === 'error' ? `<button onclick="post('downloads/resume', {id: '${esc(j.id)}'})">Resume</button>`
         : j.state !== 'completed' ? `<button onclick="post('downloads/pause', {id: '${esc(j.id)}'})">Pause</button>` : ''}
       <button class="danger" onclick="removeDownload('${esc(j.id)}')">Remove</button></div>`;
-  }).join('') : '<div class="empty">Nothing yet. Choose this server as the download location on the TV, then press Download on a film.</div>';
+  }).join('') : broken ? '' : '<div class="empty">Nothing yet. Choose this server as the download location on the TV, then press Download on a film.</div>');
 
   const name = document.getElementById('name');
   if (document.activeElement !== name) name.value = s.name;

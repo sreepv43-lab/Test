@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.Icon
@@ -93,11 +94,14 @@ fun DownloadedCopies(copies: List<MediaAvailability.Copy>, watch: WatchContext?,
                         copy.details,
                         copy.sizeBytes?.let { Formatter.formatShortFileSize(context, it) },
                         copy.downloading?.let { "Downloading ${(it * 100).toInt()}%" },
-                        copy.problem?.let { "Unavailable: $it" },
+                        copy.problem?.let { if (copy.incomplete) "Incomplete: $it" else "Unavailable: $it" },
                     ).joinToString(" · ")
                     if (line.isNotEmpty()) {
                         Text(line, style = MaterialTheme.typography.bodySmall, color = AppColors.textDim)
                     }
+                }
+                if (copy.incomplete && copy.serverId != null) {
+                    FlatButton("Download missing parts", onClick = { StreamActions.repair(context, copy.serverId) }, icon = Icons.Default.Download)
                 }
                 if (copy.playable && watch != null) {
                     Box {

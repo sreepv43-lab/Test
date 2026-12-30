@@ -26,6 +26,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class HomeServerTest {
     private val server = MockWebServer()
     private val requests = CopyOnWriteArrayList<RecordedRequest>()
+    private var incomplete = false
     private val magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Movie"
 
     private fun job(id: String, state: String, title: String = "Dune") =
@@ -48,7 +49,7 @@ class HomeServerTest {
                     "POST /api/downloads" -> job("j1", "metadata")
                     "GET /api/downloads" -> "[" + job("j1", "downloading") + "," + job("j2", "completed", "Dune: Part Two") + "]"
                     "GET /api/library" -> """[{"id":"fabc","title":"Minority Report","fileName":"Minority.Report.2002.2160p.mkv","sizeBytes":94,
-                        "storageLabel":"S:\\","available":true,"storageId":"s2","folder":"Minority Report 2002"}]"""
+                        "storageLabel":"S:\\","available":true,"storageId":"s2","folder":"Minority Report 2002","incomplete":$incomplete}]"""
                     "GET /api/status" -> """{"name":"Den PC","storages":[{"id":"s1","label":"Elements","available":true,"freeBytes":5,"totalBytes":9}]}"""
                     else -> return MockResponse().setResponseCode(404)
                 }
@@ -130,6 +131,38 @@ class HomeServerTest {
         assertEquals(DownloadItem.Status.COMPLETED, found.status)
         assertEquals("http://${server.hostName}:${server.port}/media/fabc", homeServer.mediaUrl(found.remoteId!!))
         assertEquals("Minority Report 2002", homeServer.library.value.single().folder)
+    }
+
+    @Test
+    fun anIncompleteFileIsMarkedAndItsMissingPartsAreDownloaded() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = Settings(context)
+        val repository = DownloadRepository(context)
+        val homeServer = HomeServer(OkHttpClient(), settings, repository)
+        runBlocking { homeServer.pair("${server.hostName}:${server.port}", "123456", "TV") }
+        incomplete = true
+        repository.add(
+            DownloadItem(
+                id = "old-2",
+                title = "Minority Report",
+                url = TorrentLinks.logicalUrl(magnet, 0),
+                location = DownloadLocation(DownloadLocation.Kind.SERVER, "s1", "Den PC"),
+                fileName = "Minority.Report.2002.2160p.mkv",
+                totalBytes = 94,
+                status = DownloadItem.Status.COMPLETED,
+                remoteId = "job-the-server-forgot",
+            ),
+        )
+        homeServer.start()
+        waitFor { repository.get("old-2")?.status == DownloadItem.Status.FAILED }
+        assertEquals("Incomplete", repository.get("old-2")!!.detail)
+        assertEquals("fabc", homeServer.idOf(homeServer.mediaUrl("fabc")))
+        assertEquals(null, homeServer.idOf("https://a.example/fabc"))
+        // This server can't tell where it came from (404): the same source is sent again, to the file's drive.
+        homeServer.resume(repository.get("old-2")!!)
+        waitFor { requests.any { it.method == "POST" && it.path == "/api/downloads" } }
+        val body = requests.first { it.method == "POST" && it.path == "/api/downloads" }.body.readUtf8()
+        assertTrue(body, body.contains("\"storageId\":\"s2\"") && body.contains("btih"))
     }
 
     private fun waitFor(condition: () -> Boolean) {

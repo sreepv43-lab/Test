@@ -447,6 +447,7 @@ class ScreensTest {
             override fun setSleep(minutes: Int) {}
             override fun retry() {}
             override fun dismissProblem() {}
+            override fun repair() {}
         }
         val state = PlayerHudState(actions).apply {
             title = "Dune"
@@ -596,6 +597,7 @@ class ScreensTest {
     }
 
     private val noActions = object : PlayerHudActions {
+        override fun repair() {}
         override fun togglePlay() {}
         override fun seekStep(forward: Boolean, repeat: Boolean) {}
         override fun seekTo(positionMs: Long, done: Boolean) {}

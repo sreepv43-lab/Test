@@ -70,6 +70,9 @@ class Api(private val server: StreamHubServer) : HttpHandler {
                 server.library.requestScan()
                 reply(exchange, 202, ErrorResponse("scanning"))
             }
+            parts.size == 4 && parts[1] == "library" && method == "POST" && parts[3] == "repair" -> reply(exchange, 200, server.repair(parts[2]))
+            parts.size == 4 && parts[1] == "library" && method == "POST" && parts[3] == "check" ->
+                reply(exchange, 200, CheckResult(server.library.checkNow(parts[2])))
             parts.size == 2 && parts[0] == "media" && (method == "GET" || method == "HEAD") -> media(exchange, parts[1], head = method == "HEAD")
             else -> notFound(exchange)
         }
@@ -120,6 +123,7 @@ class Api(private val server: StreamHubServer) : HttpHandler {
             "smb" -> { server.setSmbPath(request.path); ok() }
             "devices/remove" -> { server.removeDevice(requireNotNull(request.pairedAt) { "Missing device" }); ok() }
             "autostart" -> { Desktop.setAutostart(request.enabled == true); ok() }
+            "library/repair" -> { server.repair(need(request.id, "id")); ok() }
             "library/scan" -> { server.library.requestScan(); ok() }
             "stop" -> {
                 ok()

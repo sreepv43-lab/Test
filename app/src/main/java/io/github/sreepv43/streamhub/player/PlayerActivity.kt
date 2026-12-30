@@ -382,6 +382,7 @@ class PlayerActivity : ComponentActivity() {
                 }
                 // A torrent whose storage is missing or full: say so, rather than a code.
                 val storageProblem = torrent?.let { container.torrents.problemFor(it.first) }
+                if (!outOfMemory && storageProblem == null) checkServerFile(error)
                 hud?.let { h ->
                     h.panel = null
                     h.problem = HudProblem(
@@ -858,6 +859,33 @@ class PlayerActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    /** The Home Server's file couldn't be read: asks the server whether parts of it are missing. */
+    private fun checkServerFile(error: PlaybackException) {
+        if (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT) return
+        val server = container.homeServer
+        val id = server.idOf(request.url) ?: return
+        lifecycleScope.launch {
+            if (!server.check(id)) return@launch
+            val h = hud
+            if (h == null) {
+                AlertDialog.Builder(this@PlayerActivity)
+                    .setTitle("This file is incomplete")
+                    .setMessage(INCOMPLETE_MESSAGE)
+                    .setPositiveButton("Download missing parts") { _, _ -> repairServerFile(id) }
+                    .setNegativeButton("Back") { _, _ -> finish() }
+                    .show()
+            } else if (h.problem?.buffering == false) {
+                h.problem = HudProblem("This file is incomplete", INCOMPLETE_MESSAGE, buffering = false, incomplete = true)
+            }
+        }
+    }
+
+    private fun repairServerFile(id: String) {
+        io.github.sreepv43.streamhub.ui.components.StreamActions.repair(applicationContext, id)
+        finish()
+    }
+
     /** What the film needs on average (known for the Home Server's files). */
     private fun filmMbps(exo: ExoPlayer): Double? {
         val server = container.homeServer
@@ -1033,6 +1061,10 @@ class PlayerActivity : ComponentActivity() {
                 it.prepare()
                 it.play()
             }
+        }
+
+        override fun repair() {
+            container.homeServer.idOf(request.url)?.let(::repairServerFile)
         }
 
         override fun dismissProblem() {

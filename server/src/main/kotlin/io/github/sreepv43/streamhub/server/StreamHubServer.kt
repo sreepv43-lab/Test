@@ -39,10 +39,20 @@ class StreamHubServer(
     /** When a device last received part of a film. */
     @Volatile var lastStreamed = 0L
 
-    val downloads = Downloads(dataDir, { config().storages }, configureTorrents, watching = {
-        lastStreamed > 0 && System.currentTimeMillis() - lastStreamed < WATCHING_MS
-    })
-    val library = Library(dataDir, { config().storages }, { downloads.list() }, minVideoBytes)
+    val downloads = Downloads(dataDir, { config().storages }, configureTorrents, watching = ::beingWatched)
+    val library = Library(dataDir, { config().storages }, { downloads.list() }, minVideoBytes, ::beingWatched)
+
+    private fun beingWatched() = lastStreamed > 0 && System.currentTimeMillis() - lastStreamed < WATCHING_MS
+
+    /** Downloads the missing parts of a library file. */
+    fun repair(id: String): Job {
+        downloads.get(id)?.let { return downloads.repair(id) ?: it }
+        val file = requireNotNull(library.scannedFile(id)) { "This file isn't on the server" }
+        val storage = checkNotNull(config().storages.firstOrNull { it.id == file.storageId }?.takeIf(Storages::isAvailable)) { "The file's drive isn't connected" }
+        return checkNotNull(downloads.repair(file, storage)) {
+            "The server doesn't know where this film came from. Download the same source again to ${storage.label}: only the missing parts are fetched."
+        }
+    }
     private var http: HttpServer? = null
 
     val port: Int get() = http?.address?.port ?: portOverride ?: config.port
@@ -85,6 +95,7 @@ class StreamHubServer(
 
     fun adminStatus(): AdminStatus {
         val c = config()
+        val files = library.items()
         return AdminStatus(
             name = c.name,
             version = version,
@@ -94,7 +105,8 @@ class StreamHubServer(
             storages = c.storages.map(Storages::view),
             defaultStorage = c.defaultStorage ?: c.storages.firstOrNull()?.id,
             devices = c.devices.map { AdminDevice(it.name, it.pairedAt) },
-            libraryCount = library.items().size,
+            libraryCount = files.size,
+            incomplete = files.filter { it.incomplete }.map { IncompleteFile(it.id, it.title, it.fileName, it.storageLabel) },
             smbPath = c.smbPath,
             dataFolder = dataDir.absolutePath,
             autostart = Desktop.autostart(),

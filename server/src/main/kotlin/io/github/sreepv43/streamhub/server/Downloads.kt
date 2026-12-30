@@ -155,6 +155,47 @@ class Downloads(
         return job
     }
 
+    /**
+     * Downloads the missing parts of a finished job's file: the torrent is added again without its
+     * saved progress, so libtorrent checks what is there and fetches the rest.
+     */
+    fun repair(id: String): Job? {
+        if (get(id)?.state != JobState.COMPLETED) return get(id)
+        lastProgress.remove(id)
+        val job = update(id) {
+            it.copy(state = JobState.QUEUED, paused = false, error = null, filePath = null, downloadedBytes = 0, completedAt = null)
+        } ?: return null
+        launch(id)
+        return job
+    }
+
+    /** The same for a file whose download the list no longer has, if its torrent's details are still saved here. */
+    fun repair(file: ScannedFile, storage: StorageDef): Job? {
+        val saved = listOf(resumeDir, metadataDir).flatMap { it.listFiles().orEmpty().toList() }
+            .filter { it.extension == "resume" || it.extension == "torrent" }
+        for (details in saved) {
+            val info = runCatching { TorrentInfo(details.readBytes()) }.getOrNull() ?: continue
+            val files = info.files()
+            val index = (0 until files.numFiles()).firstOrNull {
+                files.fileSize(it) == file.sizeBytes && File(File(storage.path), files.filePath(it)).path == file.path
+            } ?: continue
+            val job = Job(
+                id = UUID.randomUUID().toString(),
+                source = withTrackers("magnet:?xt=urn:btih:" + info.infoHash().toHex().lowercase()),
+                fileIdx = index,
+                title = file.parsedTitle ?: File(file.path).nameWithoutExtension,
+                storageId = storage.id,
+                storageLabel = storage.label,
+                createdAt = System.currentTimeMillis(),
+            )
+            writeAtomically(File(metadataDir, job.id + ".torrent"), details.readBytes())
+            update(job.id) { job }
+            launch(job.id)
+            return job
+        }
+        return null
+    }
+
     /** Removes a job; with [deleteFile], also its file (finished or partial). */
     fun remove(id: String, deleteFile: Boolean): Boolean {
         val job = synchronized(jobs) { jobs.remove(id) } ?: return false

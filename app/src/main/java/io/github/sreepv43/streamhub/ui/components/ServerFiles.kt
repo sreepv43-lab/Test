@@ -138,10 +138,12 @@ fun LazyListScope.serverFiles(place: ServerFilesPlace, library: List<ServerLibra
                     media?.height?.let { h -> if (h >= 2000) "4K" else "${h}p" },
                     media?.hdr,
                     media?.audio,
+                    "incomplete, OK downloads the missing parts".takeIf { file.available && file.incomplete },
                     "not available now".takeIf { !file.available },
                 ).joinToString(" · ")
-                EntryRow(Icons.Default.Movie, file.title, detail, entry.key, dim = !file.available) {
-                    if (file.available) onPlay(file)
+                EntryRow(Icons.Default.Movie, file.title, detail, entry.key, dim = !file.available || file.incomplete) {
+                    if (file.available && file.incomplete) StreamActions.repair(context, file.id)
+                    else if (file.available) onPlay(file)
                     else StreamActions.toast(context, "This film's drive isn't connected to the Home Server now")
                 }
             }

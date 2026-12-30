@@ -111,8 +111,18 @@ object StreamActions {
         playTarget(context, PlaybackTarget.Direct(server.mediaUrl(file.id), server.mediaHeaders()), watch)
     }
 
+    /** Has the Home Server download the missing parts of one of its files. */
+    fun repair(context: Context, serverId: String) {
+        toast(context, "This file is incomplete. The Home Server is downloading its missing parts…")
+        scope.launch {
+            runCatching { context.container.homeServer.repair(serverId) }
+                .onFailure { toast(context, it.message ?: "The Home Server couldn't do that") }
+        }
+    }
+
     /** Plays a film from the Media page: its file on this device, or streamed from the Home Server. */
     fun playMedia(context: Context, item: MediaItem, title: MediaTitle?) {
+        if (item.incomplete && item.serverId != null) return repair(context, item.serverId)
         val meta = title?.meta
         // ("file:" keeps videos without a title page out of Continue watching.)
         val id = meta?.id ?: item.uri?.takeIf { it.startsWith("file:") } ?: "file:${item.key}"

@@ -53,6 +53,8 @@ class MediaAvailability(
         val serverId: String? = null,
         /** A film found on a drive (not a download): its file. */
         val fileUri: String? = null,
+        /** Parts of it are missing on the Home Server; they can be downloaded. */
+        val incomplete: Boolean = false,
         val file: CopyFile,
     ) {
         val playable: Boolean get() = problem == null && downloading == null
@@ -90,7 +92,7 @@ class MediaAvailability(
     /** What a poster shows: Downloaded, or the progress of a download in progress, for any of its episodes. */
     fun badgeFor(metaId: String, title: String, year: Int?, all: List<Copy> = copies.value): Badge? {
         val mine = all.filter { CopyMatch.belongsTo(metaId, title, year, it.file) }
-        if (mine.any { it.downloading == null }) return Badge.Downloaded
+        if (mine.any { it.downloading == null && !it.incomplete }) return Badge.Downloaded
         return mine.mapNotNull { it.downloading }.maxOrNull()?.let { Badge.Downloading((it * 100).toInt()) }
     }
 
@@ -158,9 +160,11 @@ class MediaAvailability(
                 problem = when {
                     online != true -> "the Home Server is not reachable"
                     !entry.available -> "its drive is not connected to the server"
+                    entry.incomplete -> "parts of this film are missing"
                     else -> null
                 },
                 serverId = entry.id,
+                incomplete = entry.incomplete && entry.available && online == true,
                 file = CopyFile(entry.metaId ?: ids?.first, entry.videoId ?: ids?.second, entry.parsedTitle, entry.year, entry.season, entry.episode),
             )
         }

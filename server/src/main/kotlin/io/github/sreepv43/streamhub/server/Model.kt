@@ -166,6 +166,8 @@ data class LibraryItem(
     val storageId: String = "",
     /** Folder inside the storage ("Dune (2021)"), "" at its top; for browsing on the TV. */
     val folder: String = "",
+    /** Parts of the file are missing (an unfinished download). */
+    val incomplete: Boolean = false,
 )
 
 /** A video file found by scanning a storage (library.json). */
@@ -183,6 +185,16 @@ data class ScannedFile(
     val media: MediaInfo? = null,
 )
 
+/** What [GapCheck] found for a file as it was then (checks.json, by path). */
+@Serializable
+data class FileCheck(val sizeBytes: Long, val modified: Long, val incomplete: Boolean)
+
+@Serializable
+data class CheckResult(val incomplete: Boolean)
+
+@Serializable
+data class IncompleteFile(val id: String, val title: String, val fileName: String, val storageLabel: String)
+
 /** What the control page shows. */
 @Serializable
 data class AdminStatus(
@@ -196,6 +208,7 @@ data class AdminStatus(
     val defaultStorage: String?,
     val devices: List<AdminDevice>,
     val libraryCount: Int,
+    val incomplete: List<IncompleteFile> = emptyList(),
     val smbPath: String?,
     val dataFolder: String,
     /** Null where starting with the computer isn't something the page can switch (not a Linux desktop). */

@@ -118,7 +118,12 @@ data class ServerLibraryItem(
     val storageId: String = "",
     /** Folder inside its storage ("Dune (2021)"), "" at the top (older servers: always ""). */
     val folder: String = "",
+    /** Parts of the file are missing (an unfinished download); [HomeServer.repair] fetches them. */
+    val incomplete: Boolean = false,
 )
+
+@Serializable
+private data class ServerCheck(val incomplete: Boolean = false)
 
 class HomeServerException(message: String) : IOException(message)
 
@@ -268,6 +273,13 @@ class HomeServer(
     fun pause(item: DownloadItem) = control(item, "pause")
 
     fun resume(item: DownloadItem) {
+        val id = item.remoteId
+        if (id != null && isIncomplete(id)) {
+            scope.launch {
+                runCatching { repair(id) }.onFailure { e -> repository.update(item.id) { it.copy(error = e.message) } }
+            }
+            return
+        }
         // Never reached the server, or the server's list no longer has it: send it (again).
         val lost = item.remoteId != null && lastJobIds?.contains(item.remoteId) == false &&
             item.status != DownloadItem.Status.COMPLETED && _library.value.none { it.id == item.remoteId }
@@ -303,6 +315,48 @@ class HomeServer(
 
     fun mediaHeaders(): Map<String, String> = mapOf("Authorization" to "Bearer " + settings.homeServerToken.value)
 
+    /** The library id in a [mediaUrl], null for other addresses. */
+    fun idOf(url: String): String? = if (configured) url.removePrefix(mediaUrl("")).takeIf { it != url && it.isNotEmpty() } else null
+
+    fun isIncomplete(id: String?): Boolean = id != null && library.value.any { it.id == id && it.incomplete }
+
+    /** Has the server look for missing parts in a file that couldn't be played (takes up to a few minutes). */
+    suspend fun check(id: String): Boolean = withContext(Dispatchers.IO) {
+        if (isIncomplete(id)) return@withContext true
+        val patient = http.newBuilder().readTimeout(5, TimeUnit.MINUTES).build()
+        val request = authorized(Request.Builder().url(baseUrl() + "/api/library/$id/check").post("".toRequestBody(jsonType))).build()
+        val incomplete = runCatching { request(request, ServerCheck.serializer(), client = patient).incomplete }.getOrDefault(false)
+        if (incomplete) refresh()
+        incomplete
+    }
+
+    /**
+     * Downloads the missing parts of a file on the server; what is already there is kept. The server
+     * usually still knows the torrent; otherwise the download in the list says where it came from.
+     */
+    suspend fun repair(id: String) = withContext(Dispatchers.IO) {
+        val file = library.value.firstOrNull { it.id == id }
+        val item = repository.items.value.filter { it.onServer }.let { all ->
+            all.firstOrNull { it.remoteId == id } ?: file?.let { f -> all.firstOrNull { it.fileName.equals(f.fileName, ignoreCase = true) } }
+        }
+        try {
+            val job = post("/api/library/$id/repair", "".toRequestBody(jsonType), ServerJob.serializer())
+            if (item != null) repository.update(item.id) { withJob(it.copy(remoteId = job.id), job) }
+        } catch (e: HomeServerException) {
+            if (item == null || TorrentLinks.parseLogicalUrl(item.url) == null) throw e
+            val again = item.copy(
+                remoteId = null,
+                status = DownloadItem.Status.QUEUED,
+                error = null,
+                detail = "Sending to the Home Server…",
+                location = if (file != null && file.storageId.isNotEmpty()) item.location.copy(value = file.storageId) else item.location,
+            )
+            repository.update(item.id) { again }
+            send(again)
+        }
+        refresh()
+    }
+
     private fun control(item: DownloadItem, action: String) {
         val id = item.remoteId ?: return
         scope.launch {
@@ -318,7 +372,7 @@ class HomeServer(
         val byRemote = jobs.associateBy { it.id }
         val local = repository.items.value
         // A download just finished: its library entry (for Play downloaded) is wanted now, not in 30 s.
-        if (jobs.any { job -> job.state == "completed" && local.any { it.remoteId == job.id && it.status != DownloadItem.Status.COMPLETED } }) refresh()
+        if (jobs.any { job -> job.state == "completed" && !isIncomplete(job.id) && local.any { it.remoteId == job.id && it.status != DownloadItem.Status.COMPLETED } }) refresh()
         lastJobIds = byRemote.keys
         // Entries the server's download list doesn't have (it lost them, or they were linked to a
         // file before) are looked up by their file in the server's library: the film is still on its drive.
@@ -379,9 +433,9 @@ class HomeServer(
     /** A finished download linked to its file in the server's library (plays from there). */
     private fun withFile(item: DownloadItem, file: ServerLibraryItem): DownloadItem = item.copy(
         remoteId = file.id,
-        status = if (file.available) DownloadItem.Status.COMPLETED else DownloadItem.Status.FAILED,
-        detail = if (file.available) null else "Storage unavailable",
-        error = if (file.available) null else "Its drive isn't connected to the Home Server now",
+        status = if (file.available && !file.incomplete) DownloadItem.Status.COMPLETED else DownloadItem.Status.FAILED,
+        detail = if (!file.available) "Storage unavailable" else if (file.incomplete) "Incomplete" else null,
+        error = if (!file.available) "Its drive isn't connected to the Home Server now" else if (file.incomplete) MISSING_PARTS else null,
         fileName = file.fileName,
         totalBytes = file.sizeBytes,
         downloadedBytes = file.sizeBytes,
@@ -404,14 +458,14 @@ class HomeServer(
             "stalled" -> DownloadItem.Status.RUNNING to "Waiting for peers"
             "checking" -> DownloadItem.Status.RUNNING to "Checking files"
             "paused" -> DownloadItem.Status.PAUSED to null
-            "completed" -> DownloadItem.Status.COMPLETED to null
+            "completed" -> if (isIncomplete(job.id)) DownloadItem.Status.FAILED to "Incomplete" else DownloadItem.Status.COMPLETED to null
             "storage_unavailable" -> DownloadItem.Status.FAILED to "Storage unavailable"
             else -> DownloadItem.Status.FAILED to null
         }
         return item.copy(
             status = status,
             detail = detail,
-            error = job.error.takeIf { status == DownloadItem.Status.FAILED || detail != null && job.error != null },
+            error = if (detail == "Incomplete") MISSING_PARTS else job.error.takeIf { status == DownloadItem.Status.FAILED || detail != null && job.error != null },
             fileName = job.fileName ?: item.fileName,
             totalBytes = job.totalBytes,
             downloadedBytes = job.downloadedBytes,
@@ -434,8 +488,8 @@ class HomeServer(
 
     private fun authorized(builder: Request.Builder) = builder.header("Authorization", "Bearer " + settings.homeServerToken.value)
 
-    private fun <T> request(request: Request, serializer: KSerializer<T>, base: String = baseUrl()): T {
-        http.newCall(request).execute().use { response ->
+    private fun <T> request(request: Request, serializer: KSerializer<T>, base: String = baseUrl(), client: OkHttpClient = http): T {
+        client.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val message = runCatching { json.decodeFromString(ServerError.serializer(), text).error }.getOrNull()?.ifEmpty { null }
@@ -447,6 +501,7 @@ class HomeServer(
     }
 
     companion object {
+        const val MISSING_PARTS = "parts of this film are missing. Resume downloads them."
         const val DEFAULT_PORT = 8095
         private const val FAST_MS = 2_000L
         private const val SLOW_MS = 15_000L

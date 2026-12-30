@@ -208,7 +208,7 @@ class MediaLibrary(
             homeServer.configured && playing.startsWith(homeServer.mediaUrl(""))
         if (!fromStorage) return null
         val title = state.value.titles.firstOrNull { it.meta.id == metaId } ?: return null
-        return title.items.firstOrNull { title.videoId(it) == videoId }
+        return title.items.firstOrNull { !it.incomplete && title.videoId(it) == videoId }
     }
 
     /** Address and headers to play [item] with. */
@@ -317,7 +317,8 @@ class MediaLibrary(
             where = listOf(homeServer.name(), entry.storageLabel).filter { it.isNotEmpty() }.joinToString(" · "),
             name = MediaNames.parse(entry.fileName, entry.folder.split('/').filter { it.isNotEmpty() }),
             serverId = entry.id,
-            details = listOfNotNull(media?.height?.let { StreamFacts.qualityOf(it) }, media?.videoCodec, media?.hdr, media?.audio).joinToString(" · ").ifEmpty { null },
+            incomplete = entry.incomplete,
+            details = listOfNotNull("Incomplete".takeIf { entry.incomplete }, media?.height?.let { StreamFacts.qualityOf(it) }, media?.videoCodec, media?.hdr, media?.audio).joinToString(" · ").ifEmpty { null },
             metaId = known?.metaId, type = known?.type, videoId = known?.videoId,
         )
     }
