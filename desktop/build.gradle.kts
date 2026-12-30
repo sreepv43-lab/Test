@@ -13,6 +13,8 @@ val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 version = "1.0.$buildNumber"
 
 repositories {
+    // Google's mirror of Maven Central first: Central itself often refuses CI ("429 Too Many Requests").
+    maven("https://maven-central.storage-download.googleapis.com/maven2/")
     mavenCentral()
     google()
 }

@@ -144,6 +144,9 @@ tasks.withType<Test>().configureEach {
     dependsOn(extractTorrentNative)
     val native = layout.buildDirectory.file("torrent-native/lib/x86_64/libtorrent4j.so").get().asFile
     systemProperty("libtorrent4j.jni.path", native.absolutePath)
+    // Robolectric downloads its Android jars itself: from the same mirror as settings.gradle.kts.
+    systemProperty("robolectric.dependency.repo.id", "central-mirror")
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     // libtorrent installs signal handlers; HotSpot needs signal chaining to coexist with them.
     val jsig = File(System.getProperty("java.home"), "lib/libjsig.so")
     if (jsig.exists()) environment("LD_PRELOAD", jsig.absolutePath)

@@ -10,6 +10,8 @@ group = "io.github.sreepv43"
 version = System.getenv("GITHUB_RUN_NUMBER")?.let { "1.0.$it" } ?: "1.0.0"
 
 repositories {
+    // Google's mirror of Maven Central first: Central itself often refuses CI ("429 Too Many Requests").
+    maven("https://maven-central.storage-download.googleapis.com/maven2/")
     mavenCentral()
 }
 
