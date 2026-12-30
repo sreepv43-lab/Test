@@ -8,6 +8,8 @@ object Routes {
     const val DOWNLOADS = "downloads"
     const val ADDONS = "addons?install={install}"
     const val SETTINGS = "settings"
+    const val MEDIA = "media"
+    const val MEDIA_ROW = "media-row?row={row}&place={place}"
     const val LINK = "link?url={url}"
     const val DETAIL = "detail/{type}/{id}"
     const val STREAMS = "streams/{type}/{metaId}/{videoId}"
@@ -15,6 +17,7 @@ object Routes {
     const val PERSON = "person?name={name}"
 
     fun addons(install: String? = null) = if (install == null) "addons" else "addons?install=${Uri.encode(install)}"
+    fun mediaRow(row: String, place: String?) = "media-row?row=${Uri.encode(row)}" + (place?.let { "&place=${Uri.encode(it)}" } ?: "")
     fun link(url: String? = null) = if (url == null) "link" else "link?url=${Uri.encode(url)}"
     fun detail(type: String, id: String) = "detail/${Uri.encode(type)}/${Uri.encode(id)}"
     fun streams(type: String, metaId: String, videoId: String) =

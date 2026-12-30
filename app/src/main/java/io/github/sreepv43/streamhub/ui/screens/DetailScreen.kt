@@ -60,6 +60,7 @@ import io.github.sreepv43.streamhub.ui.appViewModel
 import io.github.sreepv43.streamhub.ui.rememberHistory
 import io.github.sreepv43.streamhub.ui.components.resumeNote
 import io.github.sreepv43.streamhub.ui.components.DownloadedCopies
+import io.github.sreepv43.streamhub.ui.components.isStored
 import io.github.sreepv43.streamhub.ui.components.rememberCopies
 import io.github.sreepv43.streamhub.ui.components.titleRef
 import io.github.sreepv43.streamhub.ui.components.CenteredLoading
@@ -242,7 +243,7 @@ private fun LazyListScope.seriesItems(
         .sortedWith(compareBy({ it.season ?: 0 }, { it.episodeNumber ?: 0 }))
         .distinctBy { it.id } // list keys must be unique; some addons repeat episodes
     items(episodes, key = { "ep-" + it.id }) { video ->
-        EpisodeRow(video, onClick = { onOpenEpisode(meta.type, meta.id, video.id) })
+        EpisodeRow(video, stored = isStored(titleRef(meta, video.id)), onClick = { onOpenEpisode(meta.type, meta.id, video.id) })
     }
 }
 
@@ -344,7 +345,7 @@ fun MetaHeader(
 }
 
 @Composable
-private fun EpisodeRow(video: Video, onClick: () -> Unit) {
+private fun EpisodeRow(video: Video, stored: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Row(
         Modifier
@@ -365,7 +366,7 @@ private fun EpisodeRow(video: Video, onClick: () -> Unit) {
         Column(Modifier.padding(start = 16.dp).weight(1f)) {
             val number = video.episodeNumber?.let { "${video.season ?: ""}x${"%02d".format(it)}  " }.orEmpty()
             Text(number + video.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            video.released?.take(10)?.let {
+            listOfNotNull(if (stored) "On your storage" else null, video.released?.take(10)).joinToString(" · ").ifEmpty { null }?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             (video.overview ?: video.description)?.let {

@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.composed
 import androidx.compose.ui.platform.LocalDensity
@@ -353,13 +354,20 @@ private const val PLACEHOLDER_CARDS = 10
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PosterRow(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
+fun PosterRow(
+    modifier: Modifier = Modifier,
+    /** The first poster of a row that changes while it shows: a new one is brought into view (unless the row is in use). */
+    startKey: Any? = null,
+    content: LazyListScope.() -> Unit,
+) {
     val state = rememberLazyListState(
         prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = VISIBLE_POSTERS) },
     )
+    val inUse = remember { BooleanArray(1) }
+    if (startKey != null) LaunchedEffect(startKey) { if (!inUse[0]) state.scrollToItem(0) }
     CompositionLocalProvider(LocalBringIntoViewSpec provides TvScrolling.Edge) {
         LazyRow(
-            modifier = modifier.tvRow(),
+            modifier = modifier.onFocusChanged { inUse[0] = it.hasFocus }.tvRow(),
             state = state,
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),

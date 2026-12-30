@@ -9,6 +9,7 @@ import android.os.Environment
 import android.os.SystemClock
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
+import io.github.sreepv43.streamhub.media.MediaPlace
 import io.github.sreepv43.streamhub.torrent.CachePolicy
 import io.github.sreepv43.streamhub.torrent.CacheVolume
 import androidx.core.content.ContextCompat
@@ -93,6 +94,21 @@ class DownloadStorage(private val context: Context) {
         }
         return trees + drives + appDirs
     }
+
+    /**
+     * Where Media looks for films: internal storage and every connected drive (needs All files
+     * access; without it only this app's own folder can be read). Doesn't touch the drives.
+     */
+    fun mediaPlaces(): List<MediaPlace> {
+        if (!hasAllFilesAccess()) {
+            return listOfNotNull(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)).map { MediaPlace("internal", "Internal storage", it) }
+        }
+        return listOf(MediaPlace("internal", "Internal storage", Environment.getExternalStorageDirectory())) +
+            removableVolumes().map { (volume, root, label) -> MediaPlace(volume.uuid ?: root.name, label, root, removable = true) }
+    }
+
+    /** Films on drives can only be found after the user allows All files access. */
+    fun mediaNeedsAccess(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !hasAllFilesAccess()
 
     /**
      * Whether this app may write anywhere on shared storage, including USB drives (Android 11+).

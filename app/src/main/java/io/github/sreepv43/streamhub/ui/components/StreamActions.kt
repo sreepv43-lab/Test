@@ -15,6 +15,8 @@ import io.github.sreepv43.streamhub.download.DownloadItem
 import io.github.sreepv43.streamhub.download.MediaAvailability
 import io.github.sreepv43.streamhub.download.ServerLibraryItem
 import io.github.sreepv43.streamhub.download.DownloadLocation
+import io.github.sreepv43.streamhub.media.MediaItem
+import io.github.sreepv43.streamhub.media.MediaTitle
 import io.github.sreepv43.streamhub.player.PlayRequest
 import io.github.sreepv43.streamhub.player.PlayerActivity
 import io.github.sreepv43.streamhub.torrent.TorrentLinks
@@ -109,10 +111,29 @@ object StreamActions {
         playTarget(context, PlaybackTarget.Direct(server.mediaUrl(file.id), server.mediaHeaders()), watch)
     }
 
+    /** Plays a film from the Media page: its file on this device, or streamed from the Home Server. */
+    fun playMedia(context: Context, item: MediaItem, title: MediaTitle?) {
+        val meta = title?.meta
+        // ("file:" keeps videos without a title page out of Continue watching.)
+        val id = meta?.id ?: item.uri?.takeIf { it.startsWith("file:") } ?: "file:${item.key}"
+        val watch = WatchContext(
+            metaId = id,
+            type = meta?.type ?: "movie",
+            videoId = title?.videoId(item) ?: id,
+            title = meta?.name ?: item.name.title,
+            episodeTitle = if (item.name.isEpisode) "Season ${item.name.season} · Episode ${item.name.episode}" else null,
+            poster = meta?.poster,
+            background = meta?.background,
+            logo = meta?.logo,
+        )
+        val (url, headers) = context.container.media.address(item)
+        playTarget(context, PlaybackTarget.Direct(url, headers), watch, quality = item.details)
+    }
+
     /** Plays a downloaded copy found for a title page (on the TV, a drive or the Home Server). */
     fun playCopy(context: Context, copy: MediaAvailability.Copy, watch: WatchContext) {
         val serverId = copy.serverId
-        val uri = copy.download?.fileUri
+        val uri = copy.fileUri ?: copy.download?.fileUri
         when {
             serverId != null -> {
                 val server = context.container.homeServer

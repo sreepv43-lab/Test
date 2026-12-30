@@ -2,6 +2,8 @@ package io.github.sreepv43.streamhub.download
 
 import io.github.sreepv43.streamhub.addon.Stream
 import io.github.sreepv43.streamhub.addon.StreamFacts
+import io.github.sreepv43.streamhub.media.MediaLibrary
+import io.github.sreepv43.streamhub.media.MediaState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -30,6 +32,7 @@ class MediaAvailability(
     private val downloads: DownloadRepository,
     private val homeServer: HomeServer,
     private val storage: DownloadStorage,
+    private val media: MediaLibrary,
 ) {
     enum class Place { TV, DRIVE, SERVER }
 
@@ -48,6 +51,8 @@ class MediaAvailability(
         val download: DownloadItem? = null,
         /** The Home Server library id to stream. */
         val serverId: String? = null,
+        /** A film found on a drive (not a download): its file. */
+        val fileUri: String? = null,
         val file: CopyFile,
     ) {
         val playable: Boolean get() = problem == null && downloading == null
@@ -63,8 +68,8 @@ class MediaAvailability(
     /** Finished TV downloads whose file is missing right now (drive unplugged, file deleted). */
     private val missing = MutableStateFlow<Map<String, String>>(emptyMap())
 
-    val copies: StateFlow<List<Copy>> = combine(downloads.items, homeServer.library, homeServer.online, missing) { items, library, online, gone ->
-        build(items, library, online, gone)
+    val copies: StateFlow<List<Copy>> = combine(downloads.items, homeServer.library, homeServer.online, missing, media.state) { items, library, online, gone, found ->
+        build(items, library, online, gone, found)
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     init {
@@ -106,7 +111,9 @@ class MediaAvailability(
         missing.value = gone
     }
 
-    private fun build(items: List<DownloadItem>, library: List<ServerLibraryItem>, online: Boolean?, gone: Map<String, String>): List<Copy> {
+    private fun build(items: List<DownloadItem>, library: List<ServerLibraryItem>, online: Boolean?, gone: Map<String, String>, found: MediaState): List<Copy> {
+        // What Media found the files to be, by its item keys.
+        val identified = found.titles.flatMap { title -> title.items.map { it.key to (title.meta.id to title.videoId(it)) } }.toMap()
         val serverName = homeServer.name()
         val inLibrary = library.map { it.id }.toSet()
         val result = ArrayList<Copy>()
@@ -140,6 +147,7 @@ class MediaAvailability(
         }
         for (entry in library) {
             val media = entry.media
+            val ids = identified["s-" + entry.id].takeIf { entry.metaId == null }
             val quality = media?.height?.let { h -> StreamFacts.qualityOf(h) }
             result += Copy(
                 key = "s-" + entry.id,
@@ -153,7 +161,21 @@ class MediaAvailability(
                     else -> null
                 },
                 serverId = entry.id,
-                file = CopyFile(entry.metaId, entry.videoId, entry.parsedTitle, entry.year, entry.season, entry.episode),
+                file = CopyFile(entry.metaId ?: ids?.first, entry.videoId ?: ids?.second, entry.parsedTitle, entry.year, entry.season, entry.episode),
+            )
+        }
+        for (item in found.items) {
+            if (item.uri == null || item.download) continue
+            val ids = identified[item.key]
+            result += Copy(
+                key = item.key,
+                place = if (item.uri.startsWith("file:") && !storage.isRemovable(DownloadLocation(DownloadLocation.Kind.DIRECTORY, item.key.removePrefix("f-"), ""))) Place.TV else Place.DRIVE,
+                where = item.where,
+                details = item.details,
+                sizeBytes = item.sizeBytes,
+                problem = null,
+                fileUri = item.uri,
+                file = CopyFile(ids?.first, ids?.second, item.name.title, item.name.year, item.name.season, item.name.episode),
             )
         }
         return result

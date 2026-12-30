@@ -1003,6 +1003,13 @@ class PlayerSession(
 
     private suspend fun resolveNext(next: Video): PlayRequest? {
         val type = request.type ?: return null
+        container.media.nextFile(request.url, request.metaId, next.id)?.let { file ->
+            val (url, headers) = container.media.address(file)
+            return request.copy(
+                url = url, headers = headers, subtitle = Episodes.label(next), subtitles = emptyList(),
+                videoId = next.id, bingeGroup = null, quality = file.details,
+            )
+        }
         val streams = coroutineScope {
             container.addons.streamAddons(type, next.id).map { addon ->
                 async { withTimeoutOrNull(STREAMS_TIMEOUT_MS) { runCatching { container.addons.streams(addon, type, next.id).streams }.getOrNull() }.orEmpty() }

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.sreepv43.streamhub.container
@@ -166,23 +167,39 @@ fun StorageChooser(selected: DownloadLocation?, onSelect: (DownloadLocation) -> 
     }
 
     accessPrompt?.let { option ->
-        DriveAccessDialog(option, onDismiss = { accessPrompt = null })
+        DriveAccessDialog(option.location.label.substringBefore(" › "), "save downloads to a USB drive", onDismiss = { accessPrompt = null })
     }
 }
+
+/** Opens a way to choose a folder for Media: StreamHub's own folder list (TVs have no folder picker). */
+@Composable
+fun rememberFolderChooser(onChosen: (File) -> Unit): () -> Unit {
+    val storage = LocalContext.current.container.storage
+    var choosing by remember { mutableStateOf(false) }
+    var allowing by remember { mutableStateOf(false) }
+    if (choosing) FolderBrowser(onChosen = { choosing = false; onChosen(it) }, onClose = { choosing = false })
+    if (allowing) MediaAccessDialog(onDismiss = { allowing = false })
+    return { if (storage.mediaNeedsAccess()) allowing = true else choosing = true }
+}
+
+/** Asks for All files access, so films on drives can be found. */
+@Composable
+fun MediaAccessDialog(onDismiss: () -> Unit) =
+    DriveAccessDialog("your drives", "find the films on your drives", onDismiss)
 
 /**
  * Explains and requests "All files access", which Android requires before an app may write to a
  * USB drive directly. Falls back to an adb command on TVs that hide that settings screen.
  */
 @Composable
-private fun DriveAccessDialog(option: StorageOption, onDismiss: () -> Unit) {
+private fun DriveAccessDialog(place: String, purpose: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val settingsIntent = remember { allFilesAccessIntent(context) }
     AlertDialog(
         containerColor = AppColors.panel,
         shape = DialogShape,
         onDismissRequest = onDismiss,
-        title = { Text("Allow access to ${option.location.label.substringBefore(" › ")}") },
+        title = { Text("Allow access to $place") },
         text = {
             Text(
                 when {
@@ -190,7 +207,7 @@ private fun DriveAccessDialog(option: StorageOption, onDismiss: () -> Unit) {
                         "This Android version (older than 11) only lets apps write to USB drives through a " +
                             "folder picker, which this device doesn't have. Downloads can go to internal storage."
                     settingsIntent != null ->
-                        "Android needs \"All files access\" before StreamHub can save downloads to a USB drive. " +
+                        "Android needs \"All files access\" before StreamHub can $purpose. " +
                             "On the next screen, turn it on for StreamHub, then press Back."
                     else ->
                         "This TV hides the \"All files access\" setting. Grant it once from a computer with adb:\n\n" +

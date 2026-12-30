@@ -22,6 +22,7 @@ import io.github.sreepv43.streamhub.download.DownloadStorage
 import io.github.sreepv43.streamhub.download.Downloader
 import io.github.sreepv43.streamhub.download.HomeServer
 import io.github.sreepv43.streamhub.download.MediaAvailability
+import io.github.sreepv43.streamhub.media.MediaLibrary
 import io.github.sreepv43.streamhub.sync.ImdbImport
 import io.github.sreepv43.streamhub.sync.StremioImport
 import io.github.sreepv43.streamhub.sync.Trakt
@@ -145,8 +146,11 @@ class AppContainer(context: Context) {
     /** The paired StreamHub Server (Settings → Downloads → Home Server), if any. */
     val homeServer = HomeServer(http, settings, downloads).also { it.start() }
 
+    /** The films on this device's drives and the Home Server (the Media page). */
+    val media = MediaLibrary(File(context.filesDir, "media.json"), storage, addons, downloads, homeServer, settings).also { it.start() }
+
     /** Downloaded copies of titles, wherever they are (Play downloaded, poster badges). */
-    val availability = MediaAvailability(downloads, homeServer, storage)
+    val availability = MediaAvailability(downloads, homeServer, storage, media)
 
     val downloader = Downloader(
         context, torrentHttp, downloads, storage, settings, ::playableUrl,

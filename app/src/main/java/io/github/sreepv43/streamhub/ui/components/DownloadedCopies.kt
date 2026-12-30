@@ -50,6 +50,13 @@ fun rememberCopies(ref: TitleRef?): List<MediaAvailability.Copy> {
     return remember(ref, all) { ref?.let { availability.copiesFor(it, all) }.orEmpty() }
 }
 
+/** Whether a copy of [ref] can be played now from this device, its drives or the Home Server. */
+@Composable
+fun isStored(ref: TitleRef): Boolean {
+    val all by LocalContext.current.container.availability.copies.collectAsState()
+    return remember(ref, all) { all.any { it.playable && CopyMatch.matches(ref, it.file) } }
+}
+
 /**
  * "Downloaded" above a title's sources: Play downloaded (or Resume) for each copy that can play now,
  * where it is and what it is (quality, codec, HDR, audio, size); copies that can't play now say why,
@@ -60,7 +67,7 @@ fun DownloadedCopies(copies: List<MediaAvailability.Copy>, watch: WatchContext?,
     if (copies.isEmpty()) return
     val context = LocalContext.current
     Column(modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Downloaded", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(if (copies.all { it.fileUri != null }) "On your storage" else "Downloaded", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         val firstPlayable = copies.firstOrNull { it.playable }
         copies.forEach { copy ->
             Row(
@@ -95,7 +102,7 @@ fun DownloadedCopies(copies: List<MediaAvailability.Copy>, watch: WatchContext?,
                 if (copy.playable && watch != null) {
                     Box {
                         FlatButton(
-                            if (resumeMs != null) "Resume downloaded" else "Play downloaded",
+                            (if (resumeMs != null) "Resume " else "Play ") + if (copy.fileUri != null) "this file" else "downloaded",
                             onClick = { StreamActions.playCopy(context, copy, watch) },
                             icon = Icons.Default.PlayArrow,
                             prominent = copy === firstPlayable,

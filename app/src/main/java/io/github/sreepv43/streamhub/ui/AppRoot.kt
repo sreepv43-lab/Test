@@ -8,9 +8,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -38,6 +38,8 @@ import io.github.sreepv43.streamhub.ui.screens.DetailScreen
 import io.github.sreepv43.streamhub.ui.screens.DownloadsScreen
 import io.github.sreepv43.streamhub.ui.screens.HomeScreen
 import io.github.sreepv43.streamhub.ui.screens.LinkScreen
+import io.github.sreepv43.streamhub.ui.screens.MediaRowScreen
+import io.github.sreepv43.streamhub.ui.screens.MediaScreen
 import io.github.sreepv43.streamhub.ui.screens.PersonScreen
 import io.github.sreepv43.streamhub.ui.screens.SearchScreen
 import io.github.sreepv43.streamhub.ui.screens.SettingsScreen
@@ -50,7 +52,7 @@ private data class Section(val route: String, val pattern: String, val label: St
 private val sections = listOf(
     Section(Routes.HOME, Routes.HOME, "Home", Icons.Default.Home),
     Section(Routes.SEARCH, Routes.SEARCH, "Search", Icons.Default.Search),
-    Section(Routes.link(), Routes.LINK, "Open link", Icons.Default.Link),
+    Section(Routes.MEDIA, Routes.MEDIA, "Media", Icons.Default.VideoLibrary),
     Section(Routes.DOWNLOADS, Routes.DOWNLOADS, "Downloads", Icons.Default.Download),
     Section(Routes.addons(), Routes.ADDONS, "Addons", Icons.Default.Extension),
     Section(Routes.SETTINGS, Routes.SETTINGS, "Settings", Icons.Default.Settings),
@@ -77,7 +79,8 @@ fun AppRoot(navRequest: String?, onNavRequestHandled: () -> Unit) {
 
     // Pages opened from a section (details, streams…) keep that section highlighted.
     val current = entry?.destination?.route?.let(::routeBase)
-    val section = sections.firstOrNull { it.base == current }
+    // ("Open a link" belongs to Media, also when another app opened it.)
+    val section = sections.firstOrNull { it.base == if (current == routeBase(Routes.LINK)) Routes.MEDIA else current }
     var lastSection by rememberSaveable { mutableStateOf(Routes.HOME) }
     LaunchedEffect(section) { if (section != null) lastSection = section.base }
 
@@ -151,6 +154,26 @@ private fun AppNavHost(nav: NavHostController, modifier: Modifier) {
             AddonsScreen(initialUrl = entry.arguments?.getString("install"))
         }
         page(Routes.SETTINGS) { SettingsScreen() }
+        page(Routes.MEDIA) {
+            MediaScreen(
+                onOpenMeta = { nav.navigate(Routes.detail(it.type, it.id)) },
+                onSeeAll = { row, place -> nav.navigate(Routes.mediaRow(row, place)) },
+                onOpenLink = { nav.navigate(Routes.link()) },
+            )
+        }
+        page(
+            Routes.MEDIA_ROW,
+            arguments = listOf(
+                navArgument("row") { type = NavType.StringType },
+                navArgument("place") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
+        ) { entry ->
+            MediaRowScreen(
+                rowId = entry.arguments?.getString("row").orEmpty(),
+                place = entry.arguments?.getString("place"),
+                onOpenMeta = { nav.navigate(Routes.detail(it.type, it.id)) },
+            )
+        }
         page(
             Routes.LINK,
             arguments = listOf(navArgument("url") { type = NavType.StringType; nullable = true; defaultValue = null }),

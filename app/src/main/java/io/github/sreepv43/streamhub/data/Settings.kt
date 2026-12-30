@@ -109,6 +109,12 @@ class Settings(context: Context) {
     /** TV home screen "Continue watching" row: "continue", "continue-list" (also My List) or "off". */
     val homeScreenRow = string("home_screen_row", "continue")
 
+    // Media
+    /** Folders the user added to Media, one path per line. */
+    val mediaFolders = string("media_folders", "")
+    /** Places Media doesn't look in (MediaPlace.id), one per line. */
+    val mediaSkipped = string("media_skipped", "")
+
     // Downloads
     val downloadsWifiOnly = bool("downloads_wifi_only", false)
     /** 0 = no limit. */

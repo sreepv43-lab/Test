@@ -276,13 +276,16 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun Hero(
+internal fun Hero(
     meta: Meta,
     resume: WatchEntry?,
     inMyList: Boolean,
     onResume: (WatchEntry) -> Unit,
     onDetails: () -> Unit,
     onToggleMyList: () -> Unit,
+    kicker: String = if (resume != null) "CONTINUE WATCHING" else "YOUR NEXT GREAT STORY",
+    /** Plays it at once (Media: the file is right here). */
+    onPlay: (() -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(18.dp)
     val background = AppColors.background
@@ -312,7 +315,7 @@ private fun Hero(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                if (resume != null) "CONTINUE WATCHING" else "YOUR NEXT GREAT STORY",
+                kicker,
                 fontSize = 12.sp,
                 letterSpacing = 2.sp,
                 fontWeight = FontWeight.Bold,
@@ -344,11 +347,12 @@ private fun Hero(
                 if (resume != null) {
                     FlatButton("Resume", onClick = { onResume(resume) }, icon = Icons.Default.PlayArrow, prominent = true)
                 }
+                if (onPlay != null) FlatButton("Play", onClick = onPlay, icon = Icons.Default.PlayArrow, prominent = true)
                 FlatButton(
                     if (meta.type == "series") "Show details" else "Movie details",
                     onClick = onDetails,
                     icon = Icons.Default.Info,
-                    prominent = resume == null,
+                    prominent = resume == null && onPlay == null,
                 )
                 FlatButton(
                     if (inMyList) "In My List" else "My List",

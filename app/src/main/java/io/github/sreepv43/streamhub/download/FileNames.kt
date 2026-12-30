@@ -4,7 +4,7 @@ import java.net.URLDecoder
 
 object FileNames {
     private val illegal = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
-    private val videoExtensions = setOf("mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "wmv", "flv", "mpg", "mpeg", "3gp")
+    private val videoExtensions = setOf("mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "wmv", "flv", "mpg", "mpeg", "m2ts", "3gp")
 
     fun sanitize(name: String): String =
         name.replace(illegal, "_").replace(Regex("\\s+"), " ").trim().trim('.').take(180).ifEmpty { "video" }
@@ -23,6 +23,8 @@ object FileNames {
         val decoded = runCatching { URLDecoder.decode(segment, "UTF-8") }.getOrDefault(segment)
         return decoded.takeIf { extensionOf(it) in videoExtensions }
     }
+
+    fun isVideo(name: String): Boolean = extensionOf(name) in videoExtensions
 
     fun extensionOf(name: String): String = name.substringAfterLast('.', "").lowercase()
 

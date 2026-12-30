@@ -34,6 +34,7 @@ import io.github.sreepv43.streamhub.container
 import io.github.sreepv43.streamhub.desktop.pickFolder
 import io.github.sreepv43.streamhub.download.DownloadLocation
 import io.github.sreepv43.streamhub.download.StorageOption
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -114,5 +115,13 @@ fun StorageChooser(selected: DownloadLocation?, onSelect: (DownloadLocation) -> 
         )
     }
 }
+
+/** Opens Windows' folder window to choose a folder for Media. */
+@Composable
+fun rememberFolderChooser(onChosen: (File) -> Unit): () -> Unit = { pickFolder("Which folder are the films in?")?.let(onChosen) }
+
+/** Only Android asks for permission to look at drives. */
+@Composable
+fun MediaAccessDialog(onDismiss: () -> Unit) = onDismiss()
 
 private const val REFRESH_MS = 5_000L

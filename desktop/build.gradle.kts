@@ -83,6 +83,8 @@ kotlin {
         // Paths inside ../app; the counterparts here live in src/main/kotlin/streamhub.
         kotlin.exclude(androidOnly.map { "io/github/sreepv43/streamhub/$it" })
     }
+    // The app's tests of files and folders also run here (on Windows, too).
+    sourceSets.test { kotlin.srcDir("../app/src/test/java/io/github/sreepv43/streamhub/media") }
 }
 
 application {

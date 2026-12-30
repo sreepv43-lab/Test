@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Links from other apps: stremio:// addon links open the addon installer; magnet links,
-     * .torrent files, video URLs and shared text open the "Open link" screen.
+     * .torrent files, video URLs and shared text open the "Open a link" page.
      */
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return

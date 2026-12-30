@@ -3,6 +3,7 @@ package io.github.sreepv43.streamhub.download
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
+import io.github.sreepv43.streamhub.media.MediaPlace
 import io.github.sreepv43.streamhub.torrent.CachePolicy
 import io.github.sreepv43.streamhub.torrent.CacheVolume
 import java.io.File
@@ -65,6 +66,14 @@ class DownloadStorage(context: Context) {
         }
         return (listOf(main) + others + picked).distinctBy { it.location.value }
     }
+
+    /** Where Media looks for films: the user's own folders for videos and downloads, and every other drive. */
+    fun mediaPlaces(): List<MediaPlace> =
+        listOf("Videos", "Movies", "Downloads", "Desktop").map { File(home, it) }.filter { it.isDirectory }
+            .map { MediaPlace(it.path, "This computer › ${it.name}", it) } +
+            drives().map { MediaPlace(it.id, it.label, it.root, removable = true) }
+
+    fun mediaNeedsAccess(): Boolean = false
 
     private fun pickedFolders() = prefs.getString(KEY_PICKED, null).orEmpty().lines().filter { it.isNotBlank() }.map(::File)
 

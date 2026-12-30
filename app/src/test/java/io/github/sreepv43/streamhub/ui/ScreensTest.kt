@@ -85,6 +85,11 @@ import org.robolectric.annotation.GraphicsMode
 import androidx.compose.ui.test.onRoot
 import io.github.sreepv43.streamhub.data.WatchEntry
 import io.github.sreepv43.streamhub.ui.components.ContinueWatchingEditor
+import io.github.sreepv43.streamhub.download.TitleRef
+import io.github.sreepv43.streamhub.ui.components.FolderBrowser
+import io.github.sreepv43.streamhub.ui.screens.MediaScreen
+import java.io.File
+import java.io.RandomAccessFile
 
 /** Real screens and components driven with remote key presses (with the app's own container). */
 @RunWith(RobolectricTestRunner::class)
@@ -525,6 +530,69 @@ class ScreensTest {
         // Playing it again brings it back.
         history.record(WatchEntry("tt1160419", "movie", "Dune", videoId = "tt1160419", positionMs = 700_000, durationMs = 9_000_000))
         assertTrue(history.entries.value.single { it.metaId == "tt1160419" }.inContinueWatching)
+    }
+
+    /** Waits for background work (real threads) to make [ready] true. */
+    private fun await(what: String, ready: () -> Boolean) {
+        val end = System.currentTimeMillis() + 20_000
+        while (!ready()) {
+            assertTrue("timed out: $what", System.currentTimeMillis() < end)
+            Thread.sleep(50)
+        }
+    }
+
+    @Test
+    fun mediaShowsTheFilmsFoundOnStorage() {
+        val folder = File(rule.activity.filesDir, "Films").apply { mkdirs() }
+        listOf("Heat (1995).mkv", "Dark.S01E01.mkv", "Dark.S01E02.mkv", "Holiday.mp4").forEach { name ->
+            File(folder, name).also { file -> RandomAccessFile(file, "rw").use { it.setLength(60L * 1024 * 1024) } }.setLastModified(1_600_000_000_000)
+        }
+        val media = container.media
+        await("reading what was found before") { media.state.value.loaded }
+        media.addFolder(folder)
+        await("the scan") { media.state.value.items.size == 4 }
+        val opened = mutableListOf<String>()
+        show { MediaScreen(onOpenMeta = { opened += it.id }, onSeeAll = { _, _ -> }, onOpenLink = { opened += "link" }) }
+        // No addons, so nothing is known about them yet: they are listed as they are.
+        rule.onNodeWithText("Other videos").assertExists()
+        // The user says what they are (without a network, the chosen result itself is kept).
+        fun item(name: String) = media.state.value.items.first { it.fileName == name }
+        media.choose(item("Heat (1995).mkv"), Meta("tt0113277", "movie", "Heat", releaseInfo = "1995"))
+        media.choose(item("Dark.S01E01.mkv"), Meta("tt5753856", "series", "Dark", releaseInfo = "2017–2020"))
+        await("the titles") { media.state.value.titles.size == 2 }
+        settle()
+        assertEquals(listOf("tt5753856:1:1", "tt5753856:1:2"), media.state.value.titles.first { it.isSeries }.let { t -> t.items.map(t::videoId) })
+        rule.onNodeWithText("Recently added").assertExists()
+        // The title pages offer the files, too.
+        await("the copies") {
+            container.availability.copiesFor(TitleRef("tt5753856", "tt5753856:1:2", "Dark", 2017, 1, 2)).singleOrNull()?.playable == true
+        }
+        focus(rule.onAllNodesWithText("Open a link")[0])
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf("link"), opened)
+        // A folder that is taken out again takes its films along; the files stay.
+        media.removeFolder(media.places.value.first { it.added })
+        await("removing the folder") { media.state.value.items.isEmpty() }
+        assertTrue(File(folder, "Holiday.mp4").exists())
+    }
+
+    @Test
+    fun aFolderForMediaIsChosenWithTheRemote() {
+        val top = container.storage.mediaPlaces().first()
+        File(top.dir, "Films/Old").mkdirs()
+        var chosen: File? = null
+        show { FolderBrowser(onChosen = { chosen = it }, onClose = {}) }
+        fun open(name: String) {
+            await(name) { settle(); rule.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText(name).performClick()
+            settle()
+        }
+        open(top.label)
+        open("Films")
+        await("the folder's own folders") { settle(); rule.onAllNodesWithText("Old").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Add this folder").performClick()
+        settle()
+        assertEquals(File(top.dir, "Films"), chosen)
     }
 
     private val noActions = object : PlayerHudActions {

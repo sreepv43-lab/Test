@@ -37,7 +37,11 @@ videos to **any connected drive**, such as internal storage, an SD card or a USB
   - Streaming data goes to a temporary cache on the drive with the most free space. It's deleted a
     few minutes after you stop, and you can also clear it in Settings.
   - While a torrent is connecting or buffering, the player shows peers, speed and progress.
-- **Open any link.** The "Open link" screen plays or downloads any video URL (MP4/MKV/HLS/DASH…),
+- **Media.** Finds the films and series on the connected drives, in folders you add and on the Home
+  Server, and shows them like Home, with posters and details. New files are noticed when a drive is
+  connected or the page is opened; "Scan now" looks at once. On a TV, reading USB drives needs
+  Android's "All files access" (the page asks for it).
+- **Open any link.** Media → "Open a link" plays or downloads any video URL (MP4/MKV/HLS/DASH…),
   magnet link, info hash or `.torrent` link. Magnet links, `.torrent` files, video links and shared
   text from other apps open there as well.
 
